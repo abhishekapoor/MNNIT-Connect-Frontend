@@ -1,58 +1,37 @@
-import { useState, useEffect } from 'react'
+import { useState } from 'react'
+import { useNavigate } from 'react-router-dom'
 import { Card, CardContent, CardDescription, CardHeader, CardTitle } from '@/components/ui/card'
 import { Button } from '@/components/ui/button'
 import { Input } from '@/components/ui/input'
 import { Label } from '@/components/ui/label'
-import { Alert, AlertDescription } from '@/components/ui/alert'
-import { Users, ShieldCheck, FolderKanban, CalendarClock, Plus, Trash2, ExternalLink } from 'lucide-react'
-import { ACADEMIC_OPTIONS, SECTIONS, DAYS, CLUB_CATEGORIES } from '@/constants/academics'
-import api from '@/services/api'
-
-const selectClass =
-  'flex h-10 w-full rounded-md border border-input bg-background px-3 py-2 text-sm focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring'
+import { 
+  BarChart3, Users, Calendar, FileText, Shield, Plus, Edit2, Trash2, 
+  CheckCircle, XCircle, AlertCircle, Download, Upload, Mail, Phone, LogOut
+} from 'lucide-react'
 
 export default function SuperAdminDashboard() {
-  const [activeTab, setActiveTab] = useState('users')
-  const [feedback, setFeedback] = useState({ type: '', text: '' })
+  const navigate = useNavigate()
+  const [isEditingProfile, setIsEditingProfile] = useState(false)
 
-  // Data States
-  const [users, setUsers] = useState([])
-  const [userSearch, setUserSearch] = useState('')
-  const [clubs, setClubs] = useState([])
-  const [resources, setResources] = useState([])
-
-  // Club Form State
-  const [clubForm, setClubForm] = useState({
-    name: '',
-    category: 'TECHNICAL',
-    description: '',
-    socialLink: '',
+  // Super Admin Profile
+  const [adminProfile, setAdminProfile] = useState({
+    name: 'Dr. Vikram Sharma',
+    email: 'vikram.sharma@mnnit.ac.in',
+    phone: '+91-9876543221',
+    position: 'Platform Administrator',
+    department: 'Computer Science & Engineering',
+    joinedDate: 'January 2020',
+    image: 'https://api.dicebear.com/7.x/avataaars/svg?seed=Vikram',
+    accessLevel: 'Super Admin'
   })
 
-  // Semester Drive Link Form State
-  const [resForm, setResForm] = useState({
-    course: 'B.Tech',
-    branch: 'CSE',
-    semester: '1',
-    driveLink: '',
-    description: 'Complete Semester Notes, PYQs & Syllabus',
-  })
+  const [editForm, setEditForm] = useState(adminProfile)
 
-  // Timetable Builder State
-  const [ttFilter, setTtFilter] = useState({
-    course: 'B.Tech',
-    branch: 'CSE',
-    semester: '1',
-    section: 'A',
-  })
-  const [slots, setSlots] = useState([])
-  const [newSlot, setNewSlot] = useState({
-    dayOfWeek: 'MONDAY',
-    startTime: '09:00',
-    endTime: '10:00',
-    subjectName: '',
-    room: '',
-    faculty: '',
+  const [stats, setStats] = useState({
+    totalEvents: 156,
+    totalClubs: 24,
+    totalUsers: 2450,
+    pendingApprovals: 12,
   })
 
   const notify = (type, text) => {
@@ -155,57 +134,59 @@ export default function SuperAdminDashboard() {
     setNewSlot((prev) => ({ ...prev, subjectName: '', room: '', faculty: '' }))
   }
 
-  const handleSaveTimetable = async () => {
-    try {
-      await api.post('/admin/timetable', {
-        ...ttFilter,
-        section: ttFilter.course === 'B.Tech' ? ttFilter.section : 'A',
-        slots,
-      })
-      notify('success', 'Timetable published for students!')
-    } catch (err) {
-      notify('error', err.response?.data?.message || 'Failed to save timetable')
-    }
+  const handleSaveProfile = () => {
+    setAdminProfile(editForm)
+    setIsEditingProfile(false)
+    alert('Profile updated successfully!')
+  }
+
+  const handleLogout = () => {
+    localStorage.removeItem('user')
+    navigate('/login')
   }
 
   return (
-    <div className="min-h-screen bg-gray-50 dark:bg-gray-950 p-6">
-      <div className="max-w-6xl mx-auto space-y-6">
-        <div>
-          <h1 className="text-3xl font-bold tracking-tight">Super Admin Control Panel</h1>
-          <p className="text-muted-foreground">
-            Manage roles, campus clubs, semester Drive folders, and class timetables.
-          </p>
-        </div>
-
-        {/* Navigation Tabs */}
-        <div className="flex flex-wrap gap-2 border-b pb-3">
-          {[
-            { id: 'users', label: 'Users & Club Admins', icon: Users },
-            { id: 'clubs', label: 'Campus Clubs', icon: ShieldCheck },
-            { id: 'resources', label: 'Semester Drive Links', icon: FolderKanban },
-            { id: 'timetable', label: 'Timetable Builder', icon: CalendarClock },
-          ].map((tab) => {
-            const Icon = tab.icon
-            return (
-              <Button
-                key={tab.id}
-                variant={activeTab === tab.id ? 'default' : 'outline'}
-                onClick={() => setActiveTab(tab.id)}
-                className="gap-2"
-              >
-                <Icon className="h-4 w-4" />
-                {tab.label}
-              </Button>
-            )
-          })}
-        </div>
-
-        {feedback.text && (
-          <Alert variant={feedback.type === 'error' ? 'destructive' : 'default'}>
-            <AlertDescription>{feedback.text}</AlertDescription>
-          </Alert>
-        )}
+    <div className="space-y-6 pb-6">
+      {/* Admin Profile Section */}
+      <div className="grid grid-cols-1 md:grid-cols-4 gap-4">
+        <Card className="md:col-span-1">
+          <CardHeader className="text-center">
+            <img 
+              src={adminProfile.image} 
+              alt={adminProfile.name}
+              className="w-24 h-24 rounded-full mx-auto mb-4 border-4 border-primary"
+            />
+            <CardTitle>{adminProfile.name}</CardTitle>
+            <CardDescription>{adminProfile.position}</CardDescription>
+          </CardHeader>
+          <CardContent className="space-y-3">
+            <div className="space-y-2 text-sm">
+              <div className="flex items-center gap-2">
+                <Mail className="h-4 w-4 text-muted-foreground" />
+                <a href={`mailto:${adminProfile.email}`} className="text-blue-600 hover:underline break-all">{adminProfile.email}</a>
+              </div>
+              <div className="flex items-center gap-2">
+                <Phone className="h-4 w-4 text-muted-foreground" />
+                <span>{adminProfile.phone}</span>
+              </div>
+              <div className="text-xs text-muted-foreground">
+                Dept: {adminProfile.department}
+              </div>
+              <div className="text-xs text-muted-foreground">
+                Member since {adminProfile.joinedDate}
+              </div>
+              <Badge className="mt-2">{adminProfile.accessLevel}</Badge>
+            </div>
+            <Button 
+              className="w-full" 
+              variant="outline" 
+              onClick={() => setIsEditingProfile(!isEditingProfile)}
+            >
+              <Edit2 className="h-4 w-4 mr-2" />
+              {isEditingProfile ? 'Cancel' : 'Edit Profile'}
+            </Button>
+          </CardContent>
+        </Card>
 
         {/* TAB 1: USERS & ROLES */}
         {activeTab === 'users' && (
