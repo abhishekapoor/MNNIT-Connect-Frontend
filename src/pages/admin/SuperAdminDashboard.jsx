@@ -1,436 +1,616 @@
-import { useState } from 'react'
-import { useNavigate } from 'react-router-dom'
+import { useState, useEffect } from 'react'
 import { Card, CardContent, CardDescription, CardHeader, CardTitle } from '@/components/ui/card'
 import { Button } from '@/components/ui/button'
-import { Badge } from '@/components/ui/badge'
-import { Tabs, TabsContent, TabsList, TabsTrigger } from '@/components/ui/tabs'
 import { Input } from '@/components/ui/input'
 import { Label } from '@/components/ui/label'
-import { 
-  BarChart3, Users, Calendar, FileText, Shield, Plus, Edit2, Trash2, 
-  CheckCircle, XCircle, AlertCircle, Download, Upload, Mail, Phone, LogOut
-} from 'lucide-react'
+import { Alert, AlertDescription } from '@/components/ui/alert'
+import { Users, ShieldCheck, FolderKanban, CalendarClock, Plus, Trash2, ExternalLink } from 'lucide-react'
+import { ACADEMIC_OPTIONS, SECTIONS, DAYS, CLUB_CATEGORIES } from '@/constants/academics'
+import api from '@/services/api'
+
+const selectClass =
+  'flex h-10 w-full rounded-md border border-input bg-background px-3 py-2 text-sm focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring'
 
 export default function SuperAdminDashboard() {
-  const navigate = useNavigate()
-  const [isEditingProfile, setIsEditingProfile] = useState(false)
+  const [activeTab, setActiveTab] = useState('users')
+  const [feedback, setFeedback] = useState({ type: '', text: '' })
 
-  // Super Admin Profile
-  const [adminProfile, setAdminProfile] = useState({
-    name: 'Dr. Vikram Sharma',
-    email: 'vikram.sharma@mnnit.ac.in',
-    phone: '+91-9876543221',
-    position: 'Platform Administrator',
-    department: 'Computer Science & Engineering',
-    joinedDate: 'January 2020',
-    image: 'https://api.dicebear.com/7.x/avataaars/svg?seed=Vikram',
-    accessLevel: 'Super Admin'
+  // Data States
+  const [users, setUsers] = useState([])
+  const [userSearch, setUserSearch] = useState('')
+  const [clubs, setClubs] = useState([])
+  const [resources, setResources] = useState([])
+
+  // Club Form State
+  const [clubForm, setClubForm] = useState({
+    name: '',
+    category: 'TECHNICAL',
+    description: '',
+    socialLink: '',
   })
 
-  const [editForm, setEditForm] = useState(adminProfile)
-
-  const [stats, setStats] = useState({
-    totalEvents: 156,
-    totalClubs: 24,
-    totalUsers: 2450,
-    pendingApprovals: 12,
+  // Semester Drive Link Form State
+  const [resForm, setResForm] = useState({
+    course: 'B.Tech',
+    branch: 'CSE',
+    semester: '1',
+    driveLink: '',
+    description: 'Complete Semester Notes, PYQs & Syllabus',
   })
 
-  const [pendingEvents, setPendingEvents] = useState([
-    { id: 1, title: 'Cultural Fest 2024', organizer: 'Cultural Club', status: 'Pending', date: '2024-03-15' },
-    { id: 2, title: 'Coding Challenge', organizer: 'Tech Club', status: 'Pending', date: '2024-02-20' },
-    { id: 3, title: 'Sports Meet', organizer: 'Sports Club', status: 'Pending', date: '2024-04-05' }
-  ])
+  // Timetable Builder State
+  const [ttFilter, setTtFilter] = useState({
+    course: 'B.Tech',
+    branch: 'CSE',
+    semester: '1',
+    section: 'A',
+  })
+  const [slots, setSlots] = useState([])
+  const [newSlot, setNewSlot] = useState({
+    dayOfWeek: 'MONDAY',
+    startTime: '09:00',
+    endTime: '10:00',
+    subjectName: '',
+    room: '',
+    faculty: '',
+  })
 
-  const [clubs, setClubs] = useState([
-    { id: 1, name: 'Tech Innovation Club', coordinator: 'Raj Kumar', coordinatorEmail: 'raj.k@mnnit.ac.in', members: 245, status: 'Active', founded: '2015' },
-    { id: 2, name: 'Cultural Club', coordinator: 'Priya Singh', coordinatorEmail: 'priya.s@mnnit.ac.in', members: 189, status: 'Active', founded: '2018' },
-    { id: 3, name: 'Sports Club', coordinator: 'Amit Patel', coordinatorEmail: 'amit.p@mnnit.ac.in', members: 312, status: 'Active', founded: '2014' },
-  ])
-
-  const [materials, setMaterials] = useState([
-    { id: 1, title: 'DSA Notes - Semester 3', branch: 'CSE', size: '2.5 MB', status: 'Approved', uploadedBy: 'Rahul Kumar' },
-    { id: 2, title: 'DBMS Tutorials', branch: 'ECE', size: '1.8 MB', status: 'Pending', uploadedBy: 'Priya Sharma' },
-    { id: 3, title: 'Web Development Guide', branch: 'CSE', size: '3.2 MB', status: 'Approved', uploadedBy: 'Vikram Singh' },
-  ])
-
-  const [moderation, setModeration] = useState([
-    { id: 1, title: 'Lost: iPhone 14', author: 'Rohit Kumar', contact: '9876543210', status: 'Pending', date: '2024-01-18' },
-    { id: 2, title: 'Found: Silver Watch', author: 'Priya Gupta', contact: '9876543211', status: 'Approved', date: '2024-01-17' },
-    { id: 3, title: 'Lost: Math Notes', author: 'Aditya Singh', contact: '9876543212', status: 'Rejected', date: '2024-01-16' },
-  ])
-
-  const approveEvent = (id) => {
-    setPendingEvents(pendingEvents.filter(e => e.id !== id))
-    alert('Event approved!')
+  const notify = (type, text) => {
+    setFeedback({ type, text })
+    setTimeout(() => setFeedback({ type: '', text: '' }), 3500)
   }
 
-  const rejectEvent = (id) => {
-    setPendingEvents(pendingEvents.filter(e => e.id !== id))
-    alert('Event rejected!')
+  // Initial Load
+  useEffect(() => {
+    fetchUsers()
+    fetchClubs()
+    fetchResources()
+  }, [])
+
+  const fetchUsers = async (query = '') => {
+    try {
+      const { data } = await api.get(`/admin/users?search=${encodeURIComponent(query)}`)
+      setUsers(data.users || [])
+    } catch (err) {
+      console.error(err)
+    }
   }
 
-  const handleSaveProfile = () => {
-    setAdminProfile(editForm)
-    setIsEditingProfile(false)
-    alert('Profile updated successfully!')
+  const fetchClubs = async () => {
+    try {
+      const { data } = await api.get('/admin/clubs')
+      setClubs(data.clubs || [])
+    } catch (err) {
+      console.error(err)
+    }
   }
 
-  const handleLogout = () => {
-    localStorage.removeItem('user')
-    navigate('/login')
+  const fetchResources = async () => {
+    try {
+      const { data } = await api.get('/admin/semester-resources')
+      setResources(data.resources || [])
+    } catch (err) {
+      console.error(err)
+    }
+  }
+
+  const loadTimetable = async () => {
+    try {
+      const params = new URLSearchParams({
+        ...ttFilter,
+        section: ttFilter.course === 'B.Tech' ? ttFilter.section : 'A',
+      })
+      const { data } = await api.get(`/admin/timetable?${params}`)
+      setSlots(data.timetable?.slots || [])
+    } catch (err) {
+      console.error(err)
+    }
+  }
+
+  useEffect(() => {
+    if (activeTab === 'timetable') loadTimetable()
+  }, [activeTab, ttFilter])
+
+  // Handlers
+  const handleRoleChange = async (userId, role, clubId = null) => {
+    try {
+      await api.patch(`/admin/users/${userId}/role`, { role, clubId })
+      notify('success', `User role updated to ${role}`)
+      fetchUsers(userSearch)
+      fetchClubs()
+    } catch (err) {
+      notify('error', err.response?.data?.message || 'Failed to update role')
+    }
+  }
+
+  const handleCreateClub = async (e) => {
+    e.preventDefault()
+    try {
+      await api.post('/admin/clubs', clubForm)
+      notify('success', 'Club created successfully')
+      setClubForm({ name: '', category: 'TECHNICAL', description: '', socialLink: '' })
+      fetchClubs()
+    } catch (err) {
+      notify('error', err.response?.data?.message || 'Failed to create club')
+    }
+  }
+
+  const handleSaveResource = async (e) => {
+    e.preventDefault()
+    try {
+      await api.post('/admin/semester-resource', resForm)
+      notify('success', 'Semester study material Drive link saved!')
+      setResForm((prev) => ({ ...prev, driveLink: '' }))
+      fetchResources()
+    } catch (err) {
+      notify('error', err.response?.data?.message || 'Failed to save Drive link')
+    }
+  }
+
+  const handleAddSlot = () => {
+    if (!newSlot.subjectName || !newSlot.room) {
+      return notify('error', 'Subject name and room are required')
+    }
+    setSlots((prev) => [...prev, newSlot])
+    setNewSlot((prev) => ({ ...prev, subjectName: '', room: '', faculty: '' }))
+  }
+
+  const handleSaveTimetable = async () => {
+    try {
+      await api.post('/admin/timetable', {
+        ...ttFilter,
+        section: ttFilter.course === 'B.Tech' ? ttFilter.section : 'A',
+        slots,
+      })
+      notify('success', 'Timetable published for students!')
+    } catch (err) {
+      notify('error', err.response?.data?.message || 'Failed to save timetable')
+    }
   }
 
   return (
-    <div className="space-y-6 pb-6">
-      {/* Admin Profile Section */}
-      <div className="grid grid-cols-1 md:grid-cols-4 gap-4">
-        <Card className="md:col-span-1">
-          <CardHeader className="text-center">
-            <img 
-              src={adminProfile.image} 
-              alt={adminProfile.name}
-              className="w-24 h-24 rounded-full mx-auto mb-4 border-4 border-primary"
-            />
-            <CardTitle>{adminProfile.name}</CardTitle>
-            <CardDescription>{adminProfile.position}</CardDescription>
-          </CardHeader>
-          <CardContent className="space-y-3">
-            <div className="space-y-2 text-sm">
-              <div className="flex items-center gap-2">
-                <Mail className="h-4 w-4 text-muted-foreground" />
-                <a href={`mailto:${adminProfile.email}`} className="text-blue-600 hover:underline break-all">{adminProfile.email}</a>
-              </div>
-              <div className="flex items-center gap-2">
-                <Phone className="h-4 w-4 text-muted-foreground" />
-                <span>{adminProfile.phone}</span>
-              </div>
-              <div className="text-xs text-muted-foreground">
-                Dept: {adminProfile.department}
-              </div>
-              <div className="text-xs text-muted-foreground">
-                Member since {adminProfile.joinedDate}
-              </div>
-              <Badge className="mt-2">{adminProfile.accessLevel}</Badge>
-            </div>
-            <Button 
-              className="w-full" 
-              variant="outline" 
-              onClick={() => setIsEditingProfile(!isEditingProfile)}
-            >
-              <Edit2 className="h-4 w-4 mr-2" />
-              {isEditingProfile ? 'Cancel' : 'Edit Profile'}
-            </Button>
-          </CardContent>
-        </Card>
+    <div className="min-h-screen bg-gray-50 dark:bg-gray-950 p-6">
+      <div className="max-w-6xl mx-auto space-y-6">
+        <div>
+          <h1 className="text-3xl font-bold tracking-tight">Super Admin Control Panel</h1>
+          <p className="text-muted-foreground">
+            Manage roles, campus clubs, semester Drive folders, and class timetables.
+          </p>
+        </div>
 
-        {/* Edit Profile Section */}
-        {isEditingProfile && (
-          <Card className="md:col-span-1">
+        {/* Navigation Tabs */}
+        <div className="flex flex-wrap gap-2 border-b pb-3">
+          {[
+            { id: 'users', label: 'Users & Club Admins', icon: Users },
+            { id: 'clubs', label: 'Campus Clubs', icon: ShieldCheck },
+            { id: 'resources', label: 'Semester Drive Links', icon: FolderKanban },
+            { id: 'timetable', label: 'Timetable Builder', icon: CalendarClock },
+          ].map((tab) => {
+            const Icon = tab.icon
+            return (
+              <Button
+                key={tab.id}
+                variant={activeTab === tab.id ? 'default' : 'outline'}
+                onClick={() => setActiveTab(tab.id)}
+                className="gap-2"
+              >
+                <Icon className="h-4 w-4" />
+                {tab.label}
+              </Button>
+            )
+          })}
+        </div>
+
+        {feedback.text && (
+          <Alert variant={feedback.type === 'error' ? 'destructive' : 'default'}>
+            <AlertDescription>{feedback.text}</AlertDescription>
+          </Alert>
+        )}
+
+        {/* TAB 1: USERS & ROLES */}
+        {activeTab === 'users' && (
+          <Card>
             <CardHeader>
-              <CardTitle className="text-lg">Edit Profile</CardTitle>
+              <CardTitle>Student Directory & Role Assignment</CardTitle>
+              <CardDescription>Promote students to Club Admin or Super Admin.</CardDescription>
             </CardHeader>
-            <CardContent className="space-y-3">
-              <div className="space-y-2">
-                <Label>Name</Label>
-                <Input 
-                  value={editForm.name}
-                  onChange={(e) => setEditForm({...editForm, name: e.target.value})}
+            <CardContent className="space-y-4">
+              <div className="flex gap-2">
+                <Input
+                  placeholder="Search by name, registration number, or email..."
+                  value={userSearch}
+                  onChange={(e) => setUserSearch(e.target.value)}
                 />
+                <Button onClick={() => fetchUsers(userSearch)}>Search</Button>
               </div>
-              <div className="space-y-2">
-                <Label>Email</Label>
-                <Input 
-                  type="email"
-                  value={editForm.email}
-                  onChange={(e) => setEditForm({...editForm, email: e.target.value})}
-                />
+
+              <div className="overflow-x-auto border rounded-md">
+                <table className="w-full text-sm text-left">
+                  <thead className="bg-muted text-muted-foreground">
+                    <tr>
+                      <th className="p-3">Student</th>
+                      <th className="p-3">Program</th>
+                      <th className="p-3">Current Role</th>
+                      <th className="p-3">Assign Club (for Club Admin)</th>
+                    </tr>
+                  </thead>
+                  <tbody className="divide-y">
+                    {users.map((u) => (
+                      <tr key={u._id}>
+                        <td className="p-3">
+                          <div className="font-medium">{u.name}</div>
+                          <div className="text-xs text-muted-foreground">
+                            {u.regNo} • {u.email}
+                          </div>
+                        </td>
+                        <td className="p-3">
+                          {u.course} ({u.branch}) • Sem {u.semester}
+                        </td>
+                        <td className="p-3">
+                          <select
+                            className={selectClass}
+                            value={u.role}
+                            onChange={(e) => {
+                              const nextRole = e.target.value
+                              if (nextRole !== 'CLUB_ADMIN') handleRoleChange(u._id, nextRole)
+                              else if (clubs[0]) handleRoleChange(u._id, 'CLUB_ADMIN', clubs[0]._id)
+                              else notify('error', 'Create a club first before assigning CLUB_ADMIN')
+                            }}
+                          >
+                            <option value="STUDENT">STUDENT</option>
+                            <option value="CLUB_ADMIN">CLUB_ADMIN</option>
+                            <option value="ADMIN">ADMIN</option>
+                          </select>
+                        </td>
+                        <td className="p-3">
+                          {u.role === 'CLUB_ADMIN' ? (
+                            <select
+                              className={selectClass}
+                              value={u.managedClub?._id || ''}
+                              onChange={(e) => handleRoleChange(u._id, 'CLUB_ADMIN', e.target.value)}
+                            >
+                              <option value="">Select Club</option>
+                              {clubs.map((c) => (
+                                <option key={c._id} value={c._id}>
+                                  {c.name}
+                                </option>
+                              ))}
+                            </select>
+                          ) : (
+                            <span className="text-xs text-muted-foreground">—</span>
+                          )}
+                        </td>
+                      </tr>
+                    ))}
+                  </tbody>
+                </table>
               </div>
-              <div className="space-y-2">
-                <Label>Phone</Label>
-                <Input 
-                  value={editForm.phone}
-                  onChange={(e) => setEditForm({...editForm, phone: e.target.value})}
-                />
-              </div>
-              <div className="space-y-2">
-                <Label>Position</Label>
-                <Input 
-                  value={editForm.position}
-                  onChange={(e) => setEditForm({...editForm, position: e.target.value})}
-                />
-              </div>
-              <div className="space-y-2">
-                <Label>Department</Label>
-                <Input 
-                  value={editForm.department}
-                  onChange={(e) => setEditForm({...editForm, department: e.target.value})}
-                />
-              </div>
-              <Button className="w-full" onClick={handleSaveProfile}>Save Changes</Button>
             </CardContent>
           </Card>
         )}
 
-        {/* System Stats */}
-        <Card className={isEditingProfile ? "md:col-span-2" : "md:col-span-3"}>
-          <CardHeader>
-            <CardTitle>Platform Overview</CardTitle>
-          </CardHeader>
-          <CardContent>
-            <div className="grid grid-cols-2 md:grid-cols-4 gap-4">
-              <div className="text-center p-3 border rounded-lg">
-                <div className="text-2xl font-bold text-primary">{stats.totalEvents}</div>
-                <div className="text-xs text-muted-foreground">Total Events</div>
-              </div>
-              <div className="text-center p-3 border rounded-lg">
-                <div className="text-2xl font-bold text-primary">{stats.totalClubs}</div>
-                <div className="text-xs text-muted-foreground">Total Clubs</div>
-              </div>
-              <div className="text-center p-3 border rounded-lg">
-                <div className="text-2xl font-bold text-primary">{stats.totalUsers}</div>
-                <div className="text-xs text-muted-foreground">Registered Users</div>
-              </div>
-              <div className="text-center p-3 border rounded-lg bg-orange-50">
-                <div className="text-2xl font-bold text-orange-600">{stats.pendingApprovals}</div>
-                <div className="text-xs text-muted-foreground">Pending Approvals</div>
-              </div>
-            </div>
-          </CardContent>
-        </Card>
-      </div>
-
-      {/* Tabs for Management */}
-      <Tabs defaultValue="events" className="space-y-4">
-        <TabsList className="grid w-full grid-cols-5">
-          <TabsTrigger value="events">Events</TabsTrigger>
-          <TabsTrigger value="academics">Academics</TabsTrigger>
-          <TabsTrigger value="materials">Materials</TabsTrigger>
-          <TabsTrigger value="moderation">Moderation</TabsTrigger>
-          <TabsTrigger value="clubs">Clubs</TabsTrigger>
-        </TabsList>
-
-        {/* Events Management Tab */}
-        <TabsContent value="events" className="space-y-4">
-          <Card>
-            <CardHeader>
-              <CardTitle>Pending Event Approvals</CardTitle>
-              <CardDescription>Review and approve events from all clubs</CardDescription>
-            </CardHeader>
-            <CardContent>
-              <div className="space-y-3">
-                {pendingEvents.map((event) => (
-                  <div key={event.id} className="p-4 border rounded-lg hover:bg-muted/50">
-                    <div className="flex items-start justify-between">
-                      <div className="flex-1">
-                        <h4 className="font-semibold">{event.title}</h4>
-                        <p className="text-sm text-muted-foreground">{event.organizer} • {event.date}</p>
-                        <Badge className="mt-2" variant="outline">Pending Review</Badge>
-                      </div>
-                      <div className="space-x-2">
-                        <Button size="sm" variant="outline" className="text-green-600 hover:text-green-700" onClick={() => approveEvent(event.id)}>
-                          <CheckCircle className="h-4 w-4 mr-1" />
-                          Approve
-                        </Button>
-                        <Button size="sm" variant="outline" className="text-red-600 hover:text-red-700" onClick={() => rejectEvent(event.id)}>
-                          <XCircle className="h-4 w-4 mr-1" />
-                          Reject
-                        </Button>
-                      </div>
-                    </div>
+        {/* TAB 2: CAMPUS CLUBS */}
+        {activeTab === 'clubs' && (
+          <div className="grid grid-cols-1 md:grid-cols-3 gap-6">
+            <Card>
+              <CardHeader>
+                <CardTitle>Add New Club</CardTitle>
+              </CardHeader>
+              <CardContent>
+                <form onSubmit={handleCreateClub} className="space-y-4">
+                  <div className="space-y-1">
+                    <Label>Club Name</Label>
+                    <Input
+                      placeholder="e.g., Robotics Club / Computer Coding Club"
+                      value={clubForm.name}
+                      onChange={(e) => setClubForm({ ...clubForm, name: e.target.value })}
+                      required
+                    />
                   </div>
-                ))}
-              </div>
-            </CardContent>
-          </Card>
-        </TabsContent>
-
-        {/* Academic Management Tab */}
-        <TabsContent value="academics" className="space-y-4">
-          <Card>
-            <CardHeader>
-              <CardTitle>Academic Calendar & Timetables</CardTitle>
-              <CardDescription>Manage academic schedules and calendars</CardDescription>
-            </CardHeader>
-            <CardContent className="space-y-4">
-              <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
-                <div className="p-4 border rounded-lg">
-                  <h3 className="font-semibold mb-3 flex items-center gap-2">
-                    <Calendar className="w-4 h-4" />
-                    Academic Calendar 2023-24
-                  </h3>
-                  <p className="text-sm text-muted-foreground mb-4">Last updated: 15 Dec 2023</p>
-                  <Button variant="outline" className="w-full mb-2">
-                    <Download className="w-4 h-4 mr-2" />
-                    Download Current
-                  </Button>
-                  <Button className="w-full">
-                    <Upload className="w-4 h-4 mr-2" />
-                    Upload New Calendar
-                  </Button>
-                </div>
-
-                <div className="p-4 border rounded-lg">
-                  <h3 className="font-semibold mb-3 flex items-center gap-2">
-                    <FileText className="w-4 h-4" />
-                    Branch-wise Timetables
-                  </h3>
-                  <p className="text-sm text-muted-foreground mb-4">Available for all branches</p>
-                  <Button variant="outline" className="w-full mb-2">
-                    <Download className="w-4 h-4 mr-2" />
-                    View All Timetables
-                  </Button>
-                  <Button className="w-full">
-                    <Upload className="w-4 h-4 mr-2" />
-                    Update Timetable
-                  </Button>
-                </div>
-              </div>
-            </CardContent>
-          </Card>
-        </TabsContent>
-
-        {/* Study Material Tab */}
-        <TabsContent value="materials" className="space-y-4">
-          <Card>
-            <CardHeader>
-              <CardTitle>Study Material Control</CardTitle>
-              <CardDescription>Approve and manage study materials</CardDescription>
-            </CardHeader>
-            <CardContent>
-              <div className="space-y-3">
-                {materials.map((material) => (
-                  <div key={material.id} className="p-4 border rounded-lg hover:bg-muted/50">
-                    <div className="flex items-start justify-between">
-                      <div className="flex-1">
-                        <h4 className="font-semibold">{material.title}</h4>
-                        <p className="text-sm text-muted-foreground">
-                          {material.branch} • {material.size} • Uploaded by {material.uploadedBy}
-                        </p>
-                        <Badge className="mt-2" variant={material.status === 'Approved' ? 'default' : 'outline'}>
-                          {material.status}
-                        </Badge>
-                      </div>
-                      <div className="space-x-2">
-                        {material.status === 'Pending' && (
-                          <>
-                            <Button size="sm" variant="outline" className="text-green-600">
-                              <CheckCircle className="h-4 w-4" />
-                            </Button>
-                            <Button size="sm" variant="outline" className="text-red-600">
-                              <XCircle className="h-4 w-4" />
-                            </Button>
-                          </>
-                        )}
-                        <Button size="sm" variant="outline">
-                          <Trash2 className="h-4 w-4" />
-                        </Button>
-                      </div>
-                    </div>
+                  <div className="space-y-1">
+                    <Label>Category</Label>
+                    <select
+                      className={selectClass}
+                      value={clubForm.category}
+                      onChange={(e) => setClubForm({ ...clubForm, category: e.target.value })}
+                    >
+                      {CLUB_CATEGORIES.map((cat) => (
+                        <option key={cat} value={cat}>{cat}</option>
+                      ))}
+                    </select>
                   </div>
-                ))}
-              </div>
-            </CardContent>
-          </Card>
-        </TabsContent>
-
-        {/* Lost & Found Moderation Tab */}
-        <TabsContent value="moderation" className="space-y-4">
-          <Card>
-            <CardHeader>
-              <CardTitle>Lost & Found Moderation</CardTitle>
-              <CardDescription>Review and manage lost & found posts</CardDescription>
-            </CardHeader>
-            <CardContent>
-              <div className="space-y-3">
-                {moderation.map((post) => (
-                  <div key={post.id} className="p-4 border rounded-lg hover:bg-muted/50">
-                    <div className="flex items-start justify-between">
-                      <div className="flex-1">
-                        <h4 className="font-semibold">{post.title}</h4>
-                        <p className="text-sm text-muted-foreground">
-                          Posted by {post.author} • {post.contact} • {post.date}
-                        </p>
-                        <Badge className="mt-2" variant={post.status === 'Approved' ? 'default' : post.status === 'Rejected' ? 'destructive' : 'outline'}>
-                          {post.status}
-                        </Badge>
-                      </div>
-                      <div className="space-x-2">
-                        {post.status === 'Pending' && (
-                          <>
-                            <Button size="sm" variant="outline" className="text-green-600">
-                              <CheckCircle className="h-4 w-4" />
-                            </Button>
-                            <Button size="sm" variant="outline" className="text-red-600">
-                              <Trash2 className="h-4 w-4" />
-                            </Button>
-                          </>
-                        )}
-                        {post.status === 'Approved' && (
-                          <Button size="sm" variant="outline" className="text-red-600">
-                            <Trash2 className="h-4 w-4" />
-                          </Button>
-                        )}
-                      </div>
-                    </div>
+                  <div className="space-y-1">
+                    <Label>Description</Label>
+                    <Input
+                      placeholder="Short overview for freshers..."
+                      value={clubForm.description}
+                      onChange={(e) => setClubForm({ ...clubForm, description: e.target.value })}
+                      required
+                    />
                   </div>
-                ))}
-              </div>
-            </CardContent>
-          </Card>
-        </TabsContent>
+                  <div className="space-y-1">
+                    <Label>Instagram / Website Link</Label>
+                    <Input
+                      placeholder="https://..."
+                      value={clubForm.socialLink}
+                      onChange={(e) => setClubForm({ ...clubForm, socialLink: e.target.value })}
+                    />
+                  </div>
+                  <Button type="submit" className="w-full">Create Club</Button>
+                </form>
+              </CardContent>
+            </Card>
 
-        {/* Club Management Tab */}
-        <TabsContent value="clubs" className="space-y-4">
-          <Card>
-            <CardHeader>
-              <CardTitle>Club Management</CardTitle>
-              <CardDescription>Manage all clubs and their coordinators</CardDescription>
-            </CardHeader>
-            <CardContent>
-              <div className="space-y-3">
+            <Card className="md:col-span-2">
+              <CardHeader>
+                <CardTitle>Registered Campus Clubs ({clubs.length})</CardTitle>
+              </CardHeader>
+              <CardContent className="space-y-3">
                 {clubs.map((club) => (
-                  <div key={club.id} className="p-4 border rounded-lg hover:bg-muted/50">
-                    <div className="flex items-start justify-between">
-                      <div className="flex-1">
-                        <h4 className="font-semibold">{club.name}</h4>
-                        <p className="text-sm text-muted-foreground">
-                          Founded: {club.founded} • Members: {club.members}
-                        </p>
-                        <div className="mt-2 text-sm">
-                          <p className="text-muted-foreground">Coordinator: <span className="font-medium text-foreground">{club.coordinator}</span></p>
-                          <p className="text-blue-600">{club.coordinatorEmail}</p>
-                        </div>
-                        <Badge className="mt-2">{club.status}</Badge>
+                  <div key={club._id} className="p-4 border rounded-lg flex justify-between items-center">
+                    <div>
+                      <div className="font-semibold">
+                        {club.name}{' '}
+                        <span className="text-xs px-2 py-0.5 rounded bg-primary/10 text-primary ml-2">
+                          {club.category}
+                        </span>
                       </div>
-                      <div className="space-x-2">
-                        <Button size="sm" variant="outline">
-                          <Edit2 className="h-4 w-4" />
-                        </Button>
-                        <Button size="sm" variant="outline" className="text-red-600">
-                          <Trash2 className="h-4 w-4" />
-                        </Button>
-                      </div>
+                      <p className="text-sm text-muted-foreground">{club.description}</p>
+                      <p className="text-xs mt-1">
+                        Club Admin: <strong>{club.clubAdmin?.name || 'Unassigned'}</strong>
+                      </p>
                     </div>
                   </div>
                 ))}
+              </CardContent>
+            </Card>
+          </div>
+        )}
+
+        {/* TAB 3: SEMESTER STUDY MATERIAL DRIVE LINKS */}
+        {activeTab === 'resources' && (
+          <div className="grid grid-cols-1 md:grid-cols-3 gap-6">
+            <Card>
+              <CardHeader>
+                <CardTitle>Set Semester Drive Link</CardTitle>
+                <CardDescription>One master Google Drive folder per semester.</CardDescription>
+              </CardHeader>
+              <CardContent>
+                <form onSubmit={handleSaveResource} className="space-y-4">
+                  <div className="space-y-1">
+                    <Label>Course</Label>
+                    <select
+                      className={selectClass}
+                      value={resForm.course}
+                      onChange={(e) => {
+                        const c = e.target.value
+                        const firstBranch = ACADEMIC_OPTIONS[c].branches[0].value
+                        setResForm({ ...resForm, course: c, branch: firstBranch, semester: '1' })
+                      }}
+                    >
+                      {Object.keys(ACADEMIC_OPTIONS).map((c) => (
+                        <option key={c} value={c}>{c}</option>
+                      ))}
+                    </select>
+                  </div>
+
+                  <div className="space-y-1">
+                    <Label>Branch</Label>
+                    <select
+                      className={selectClass}
+                      value={resForm.branch}
+                      onChange={(e) => setResForm({ ...resForm, branch: e.target.value })}
+                    >
+                      {ACADEMIC_OPTIONS[resForm.course]?.branches.map((b) => (
+                        <option key={b.value} value={b.value}>{b.label}</option>
+                      ))}
+                    </select>
+                  </div>
+
+                  <div className="space-y-1">
+                    <Label>Semester</Label>
+                    <select
+                      className={selectClass}
+                      value={resForm.semester}
+                      onChange={(e) => setResForm({ ...resForm, semester: e.target.value })}
+                    >
+                      {ACADEMIC_OPTIONS[resForm.course]?.semesters.map((s) => (
+                        <option key={s} value={s}>Semester {s}</option>
+                      ))}
+                    </select>
+                  </div>
+
+                  <div className="space-y-1">
+                    <Label>Google Drive Folder URL</Label>
+                    <Input
+                      type="url"
+                      placeholder="https://drive.google.com/drive/folders/..."
+                      value={resForm.driveLink}
+                      onChange={(e) => setResForm({ ...resForm, driveLink: e.target.value })}
+                      required
+                    />
+                  </div>
+
+                  <Button type="submit" className="w-full">Save Drive Link</Button>
+                </form>
+              </CardContent>
+            </Card>
+
+            <Card className="md:col-span-2">
+              <CardHeader>
+                <CardTitle>Active Semester Folders</CardTitle>
+              </CardHeader>
+              <CardContent className="space-y-3">
+                {resources.map((res) => (
+                  <div key={res._id} className="p-4 border rounded-lg flex justify-between items-center">
+                    <div>
+                      <div className="font-semibold">
+                        {res.course} • {res.branch} • Semester {res.semester}
+                      </div>
+                      <div className="text-xs text-muted-foreground">{res.description}</div>
+                    </div>
+                    <a
+                      href={res.driveLink}
+                      target="_blank"
+                      rel="noreferrer"
+                      className="inline-flex items-center gap-1 text-sm text-primary hover:underline"
+                    >
+                      Open Drive <ExternalLink className="h-4 w-4" />
+                    </a>
+                  </div>
+                ))}
+              </CardContent>
+            </Card>
+          </div>
+        )}
+
+        {/* TAB 4: TIMETABLE BUILDER */}
+        {activeTab === 'timetable' && (
+          <Card>
+            <CardHeader>
+              <CardTitle>Weekly Class Timetable Builder</CardTitle>
+              <CardDescription>Select a batch to view or update its weekly class schedule.</CardDescription>
+            </CardHeader>
+            <CardContent className="space-y-6">
+              {/* Batch Selector */}
+              <div className="grid grid-cols-2 sm:grid-cols-4 gap-4">
+                <div>
+                  <Label>Course</Label>
+                  <select
+                    className={selectClass}
+                    value={ttFilter.course}
+                    onChange={(e) => {
+                      const c = e.target.value
+                      setTtFilter({
+                        course: c,
+                        branch: ACADEMIC_OPTIONS[c].branches[0].value,
+                        semester: '1',
+                        section: 'A',
+                      })
+                    }}
+                  >
+                    {Object.keys(ACADEMIC_OPTIONS).map((c) => (
+                      <option key={c} value={c}>{c}</option>
+                    ))}
+                  </select>
+                </div>
+
+                <div>
+                  <Label>Branch</Label>
+                  <select
+                    className={selectClass}
+                    value={ttFilter.branch}
+                    onChange={(e) => setTtFilter({ ...ttFilter, branch: e.target.value })}
+                  >
+                    {ACADEMIC_OPTIONS[ttFilter.course]?.branches.map((b) => (
+                      <option key={b.value} value={b.value}>{b.label}</option>
+                    ))}
+                  </select>
+                </div>
+
+                <div>
+                  <Label>Semester</Label>
+                  <select
+                    className={selectClass}
+                    value={ttFilter.semester}
+                    onChange={(e) => setTtFilter({ ...ttFilter, semester: e.target.value })}
+                  >
+                    {ACADEMIC_OPTIONS[ttFilter.course]?.semesters.map((s) => (
+                      <option key={s} value={s}>Semester {s}</option>
+                    ))}
+                  </select>
+                </div>
+
+                {ttFilter.course === 'B.Tech' && (
+                  <div>
+                    <Label>Section</Label>
+                    <select
+                      className={selectClass}
+                      value={ttFilter.section}
+                      onChange={(e) => setTtFilter({ ...ttFilter, section: e.target.value })}
+                    >
+                      {SECTIONS.map((sec) => (
+                        <option key={sec} value={sec}>Section {sec}</option>
+                      ))}
+                    </select>
+                  </div>
+                )}
               </div>
+
+              {/* Add Slot Row */}
+              <div className="grid grid-cols-2 sm:grid-cols-6 gap-2 p-4 bg-muted/50 rounded-lg items-end">
+                <div>
+                  <Label className="text-xs">Day</Label>
+                  <select
+                    className={selectClass}
+                    value={newSlot.dayOfWeek}
+                    onChange={(e) => setNewSlot({ ...newSlot, dayOfWeek: e.target.value })}
+                  >
+                    {DAYS.map((d) => <option key={d} value={d}>{d}</option>)}
+                  </select>
+                </div>
+                <div>
+                  <Label className="text-xs">Start</Label>
+                  <Input
+                    type="time"
+                    value={newSlot.startTime}
+                    onChange={(e) => setNewSlot({ ...newSlot, startTime: e.target.value })}
+                  />
+                </div>
+                <div>
+                  <Label className="text-xs">End</Label>
+                  <Input
+                    type="time"
+                    value={newSlot.endTime}
+                    onChange={(e) => setNewSlot({ ...newSlot, endTime: e.target.value })}
+                  />
+                </div>
+                <div>
+                  <Label className="text-xs">Subject</Label>
+                  <Input
+                    placeholder="e.g., Data Structures"
+                    value={newSlot.subjectName}
+                    onChange={(e) => setNewSlot({ ...newSlot, subjectName: e.target.value })}
+                  />
+                </div>
+                <div>
+                  <Label className="text-xs">Room</Label>
+                  <Input
+                    placeholder="e.g., LH-1"
+                    value={newSlot.room}
+                    onChange={(e) => setNewSlot({ ...newSlot, room: e.target.value })}
+                  />
+                </div>
+                <Button type="button" onClick={handleAddSlot} className="gap-1">
+                  <Plus className="h-4 w-4" /> Add Slot
+                </Button>
+              </div>
+
+              {/* Current Slots List */}
+              <div className="space-y-2">
+                {slots.map((slot, idx) => (
+                  <div key={idx} className="flex justify-between items-center p-3 border rounded-md">
+                    <div className="text-sm">
+                      <span className="font-semibold">{slot.dayOfWeek}</span> ({slot.startTime} – {slot.endTime}) •{' '}
+                      <span className="font-medium text-primary">{slot.subjectName}</span> • Room {slot.room}
+                    </div>
+                    <Button
+                      variant="ghost"
+                      size="sm"
+                      onClick={() => setSlots(slots.filter((_, i) => i !== idx))}
+                    >
+                      <Trash2 className="h-4 w-4 text-destructive" />
+                    </Button>
+                  </div>
+                ))}
+              </div>
+
+              <Button onClick={handleSaveTimetable} className="w-full sm:w-auto">
+                Publish Timetable
+              </Button>
             </CardContent>
           </Card>
-        </TabsContent>
-      </Tabs>
-
-      {/* Logout Section */}
-      <div className="flex justify-center mt-8">
-        <Button 
-          variant="destructive" 
-          size="lg"
-          onClick={handleLogout}
-          className="gap-2"
-        >
-          <LogOut className="h-5 w-5" />
-          Logout
-        </Button>
+        )}
       </div>
     </div>
   )

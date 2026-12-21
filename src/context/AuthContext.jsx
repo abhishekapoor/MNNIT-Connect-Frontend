@@ -1,37 +1,53 @@
 import { createContext, useState, useContext, useEffect } from 'react'
 import api from '@/services/api'
 
-const AuthContext = createContext()
+const AuthContext = createContext(null)
+
+const readStoredUser = () => {
+  const storedUser = localStorage.getItem('user')
+  const token = localStorage.getItem('token')
+  if (!storedUser || !token) {
+    if (storedUser && !token) {
+      localStorage.removeItem('user')
+    }
+    return null
+  }
+  try {
+    const parsed = JSON.parse(storedUser)
+    return { ...parsed, token: parsed.token || token }
+  } catch (err) {
+    console.error('Error parsing stored user:', err)
+    localStorage.removeItem('user')
+    localStorage.removeItem('token')
+    return null
+  }
+}
 
 export function AuthProvider({ children }) {
-  const [user, setUser] = useState(null)
+  const [user, setUser] = useState(readStoredUser)
   const [adminData, setAdminData] = useState(null)
   const [loading, setLoading] = useState(false)
   const [error, setError] = useState(null)
 
-  // Check if user is already logged in (from localStorage)
   useEffect(() => {
-    const storedUser = localStorage.getItem('user')
-    if (storedUser) {
-      try {
-        const parsedUser = JSON.parse(storedUser)
-        setUser(parsedUser)
-      } catch (err) {
-        console.error('Error parsing stored user:', err)
-        localStorage.removeItem('user')
-      }
+    const handleUnauthorized = () => {
+      setUser(null)
+      setAdminData(null)
+      localStorage.removeItem('user')
+      localStorage.removeItem('token')
     }
+    window.addEventListener('auth:unauthorized', handleUnauthorized)
+    return () => window.removeEventListener('auth:unauthorized', handleUnauthorized)
   }, [])
 
   // Login function - calls backend
-  const login = async (email, password, role) => {
+  const login = async (email, password) => {
     setLoading(true)
     setError(null)
     try {
       const response = await api.post('/auth/login', {
         email,
-        password,
-        role,
+        password
       }, {
         withCredentials: true,
       })
@@ -79,7 +95,7 @@ export function AuthProvider({ children }) {
   // Fetch club data for club admin
   const fetchClubData = async (clubId, token) => {
     try {
-      const response = await api.get(`/clubs/${clubId}`, {
+      const response = await api.get(`/club/${clubId}`, {
         headers: { Authorization: `Bearer ${token}` },
       })
       return response.data
@@ -101,18 +117,32 @@ export function AuthProvider({ children }) {
       setUser(null)
       setAdminData(null)
       localStorage.removeItem('user')
+      localStorage.removeItem('token')
     }
   }
 
-  // Update admin profile
+  // Update user profile
   const updateProfile = async (updates) => {
     try {
       const response = await api.put('/auth/profile', updates, {
         withCredentials: true,
       })
       setAdminData(response.data)
-      setUser(prev => ({ ...prev, name: response.data.name }))
-      localStorage.setItem('user', JSON.stringify(user))
+      const updatedUserFromServer = response.data.user || {}
+      setUser(prev => {
+        const nextUser = {
+          ...prev,
+          name: updatedUserFromServer.name || response.data.name || prev?.name,
+          regNo: updatedUserFromServer.regNo ?? prev?.regNo,
+          course: updatedUserFromServer.course ?? prev?.course,
+          branch: updatedUserFromServer.branch ?? prev?.branch,
+          phoneNumber: updatedUserFromServer.phoneNumber ?? prev?.phoneNumber,
+          bio: updatedUserFromServer.bio ?? prev?.bio,
+          profileImage: updatedUserFromServer.profileImage ?? prev?.profileImage,
+        }
+        localStorage.setItem('user', JSON.stringify(nextUser))
+        return nextUser
+      })
       return response.data
     } catch (err) {
       console.error('Error updating profile:', err)
@@ -131,8 +161,8 @@ export function AuthProvider({ children }) {
     fetchClubData,
     updateProfile,
     isAuthenticated: !!user,
-    isAdmin: user?.role === 'super_admin',
-    isClubAdmin: user?.role === 'club_admin',
+    isAdmin: user?.role === 'ADMIN',
+    isClubAdmin: user?.role === 'CLUB_ADMIN',
   }
 
   return (

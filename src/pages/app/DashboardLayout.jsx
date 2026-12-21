@@ -10,7 +10,6 @@ import {
   Bell,
   Settings,
   LogOut,
-  User,
   X
 } from 'lucide-react'
 import { Button } from '@/components/ui/button'
@@ -18,6 +17,8 @@ import { Avatar, AvatarFallback, AvatarImage } from '@/components/ui/avatar'
 import { PlaceHolderImages } from '@/lib/placeholder-images'
 import { useState, useEffect } from 'react'
 import api from '@/services/api'
+import { useAuth } from '@/context/AuthContext'
+import { useToast } from '@/hooks/use-toast'
 
 const navItems = [
   { href: '/app/dashboard', icon: LayoutDashboard, label: 'Dashboard' },
@@ -31,52 +32,72 @@ const navItems = [
 export default function DashboardLayout() {
   const location = useLocation()
   const navigate = useNavigate()
+  const { user, logout, updateProfile } = useAuth()
+  const { toast } = useToast()
   const userAvatar = PlaceHolderImages.find(p => p.id === 'user-avatar')
   const [sidebarOpen, setSidebarOpen] = useState(false)
   const [profileOpen, setProfileOpen] = useState(false)
-  const [loading, setLoading] = useState(true)
+  const [notificationsOpen, setNotificationsOpen] = useState(false)
+  const [upcomingAlerts, setUpcomingAlerts] = useState([])
+  const [savingProfile, setSavingProfile] = useState(false)
   const [userProfile, setUserProfile] = useState({
-    name: 'Student User',
-    email: 'student@campus.edu',
-    registrationNumber: 'CB2024001',
-    role: 'Student',
-    image: null
+    name: user?.name || 'Student User',
+    email: user?.email || '',
+    registrationNumber: user?.regNo || '',
+    role: user?.role || 'STUDENT',
+    image: user?.profileImage || null
   })
   const [editMode, setEditMode] = useState(false)
   const [editData, setEditData] = useState({ ...userProfile })
 
-  // Fetch user profile from database
+  // Fetch user profile and upcoming alerts from backend
   useEffect(() => {
     const fetchUserProfile = async () => {
       try {
-        setLoading(true)
         const response = await api.get('/auth/profile')
-        const { user } = response.data
-        
+        const { user: profileUser } = response.data
         const profileData = {
-          name: user.name,
-          email: user.email,
-          registrationNumber: user.regNo,
-          role: user.role,
-          image: null
+          name: profileUser.name || '',
+          email: profileUser.email || '',
+          registrationNumber: profileUser.regNo || '',
+          role: profileUser.role || 'STUDENT',
+          image: profileUser.profileImage || null
         }
-        
         setUserProfile(profileData)
         setEditData(profileData)
       } catch (error) {
         console.error('Error fetching profile:', error)
-        // Keep default values if fetch fails
-      } finally {
-        setLoading(false)
+      }
+    }
+
+    const fetchUpcomingAlerts = async () => {
+      try {
+        const res = await api.get('/event/upcoming')
+        setUpcomingAlerts((res.data.events || []).slice(0, 5))
+      } catch (error) {
+        console.error('Error fetching notifications:', error)
       }
     }
 
     fetchUserProfile()
+    fetchUpcomingAlerts()
   }, [])
 
-  const handleLogout = () => {
-    localStorage.removeItem('user')
-    localStorage.removeItem('token')
+  // Keep drawer header synced when AuthContext user updates (e.g., from Profile page)
+  useEffect(() => {
+    if (!user) return
+    setUserProfile(prev => ({
+      ...prev,
+      name: user.name || prev.name,
+      email: user.email || prev.email,
+      registrationNumber: user.regNo || prev.registrationNumber,
+      role: user.role || prev.role,
+      image: user.profileImage ?? prev.image
+    }))
+  }, [user])
+
+  const handleLogout = async () => {
+    await logout()
     navigate('/')
   }
 
@@ -94,10 +115,26 @@ export default function DashboardLayout() {
     }
   }
 
-  const handleSaveProfile = () => {
-    setUserProfile(editData)
-    setEditMode(false)
-    localStorage.setItem('userProfile', JSON.stringify(editData))
+  const handleSaveProfile = async () => {
+    try {
+      setSavingProfile(true)
+      await updateProfile({
+        name: editData.name,
+        regNo: editData.registrationNumber,
+        profileImage: editData.image
+      })
+      setUserProfile(editData)
+      setEditMode(false)
+      toast({ title: 'Profile updated', description: 'Your changes have been saved.' })
+    } catch (err) {
+      toast({
+        title: 'Update failed',
+        description: err.response?.data?.message || 'Could not save profile changes',
+        variant: 'destructive'
+      })
+    } finally {
+      setSavingProfile(false)
+    }
   }
 
   return (
@@ -144,10 +181,18 @@ export default function DashboardLayout() {
         </nav>
 
         <div className="absolute bottom-0 left-0 right-0 p-4 border-t space-y-2">
-          <button className="flex items-center gap-3 px-4 py-2 rounded-lg w-full text-muted-foreground hover:bg-accent hover:text-accent-foreground transition-colors">
+          <Link
+            to="/app/profile"
+            onClick={() => setSidebarOpen(false)}
+            className={`flex items-center gap-3 px-4 py-2 rounded-lg w-full transition-colors ${
+              location.pathname === '/app/profile'
+                ? 'bg-primary text-primary-foreground'
+                : 'text-muted-foreground hover:bg-accent hover:text-accent-foreground'
+            }`}
+          >
             <Settings className="w-5 h-5" />
-            <span>Settings</span>
-          </button>
+            <span>Profile & Settings</span>
+          </Link>
           <button
             onClick={handleLogout}
             className="flex items-center gap-3 px-4 py-2 rounded-lg w-full text-muted-foreground hover:bg-accent hover:text-accent-foreground transition-colors"
@@ -171,13 +216,58 @@ export default function DashboardLayout() {
             </svg>
           </button>
 
-          <div className="ml-auto flex items-center gap-4">
-            <Button variant="ghost" size="icon" className="rounded-full">
-              <Bell className="h-5 w-5" />
-              <span className="sr-only">Notifications</span>
-            </Button>
+          <div className="ml-auto flex items-center gap-4 relative">
+            <div className="relative">
+              <Button
+                variant="ghost"
+                size="icon"
+                className="rounded-full relative"
+                onClick={() => {
+                  setNotificationsOpen(prev => !prev)
+                  setProfileOpen(false)
+                }}
+              >
+                <Bell className="h-5 w-5" />
+                {upcomingAlerts.length > 0 && (
+                  <span className="absolute top-1.5 right-1.5 h-2 w-2 rounded-full bg-primary" />
+                )}
+                <span className="sr-only">Notifications</span>
+              </Button>
+              {notificationsOpen && (
+                <div className="absolute right-0 mt-2 w-80 rounded-lg border bg-background p-4 shadow-lg z-50">
+                  <div className="flex items-center justify-between mb-3">
+                    <h3 className="font-semibold text-sm">Upcoming Campus Events</h3>
+                    <button onClick={() => setNotificationsOpen(false)} className="text-muted-foreground hover:text-foreground">
+                      <X className="h-4 w-4" />
+                    </button>
+                  </div>
+                  {upcomingAlerts.length === 0 ? (
+                    <p className="text-xs text-muted-foreground">No upcoming events right now.</p>
+                  ) : (
+                    <div className="space-y-2 max-h-64 overflow-y-auto">
+                      {upcomingAlerts.map(ev => (
+                        <Link
+                          key={ev._id}
+                          to="/app/events"
+                          onClick={() => setNotificationsOpen(false)}
+                          className="block rounded-md p-2 hover:bg-muted transition-colors"
+                        >
+                          <p className="text-sm font-medium">{ev.title}</p>
+                          <p className="text-xs text-muted-foreground">
+                            {new Date(ev.eventDate).toLocaleDateString()} • {ev.venue}
+                          </p>
+                        </Link>
+                      ))}
+                    </div>
+                  )}
+                </div>
+              )}
+            </div>
             <button
-              onClick={() => setProfileOpen(!profileOpen)}
+              onClick={() => {
+                setProfileOpen(!profileOpen)
+                setNotificationsOpen(false)
+              }}
               className="flex items-center gap-3 hover:opacity-80 transition-opacity"
             >
               <Avatar className="h-9 w-9">
@@ -251,8 +341,8 @@ export default function DashboardLayout() {
                   <input
                     type="email"
                     value={editData.email}
-                    onChange={(e) => setEditData(prev => ({ ...prev, email: e.target.value }))}
-                    className="w-full px-3 py-2 border border-gray-300 rounded-lg bg-background text-foreground focus:outline-none focus:ring-2 focus:ring-primary"
+                    disabled
+                    className="w-full px-3 py-2 border border-gray-300 rounded-lg bg-muted text-muted-foreground cursor-not-allowed"
                   />
                 </div>
 
@@ -271,13 +361,15 @@ export default function DashboardLayout() {
                   <input
                     type="text"
                     value={editData.role}
-                    onChange={(e) => setEditData(prev => ({ ...prev, role: e.target.value }))}
-                    className="w-full px-3 py-2 border border-gray-300 rounded-lg bg-background text-foreground focus:outline-none focus:ring-2 focus:ring-primary"
+                    disabled
+                    className="w-full px-3 py-2 border border-gray-300 rounded-lg bg-muted text-muted-foreground cursor-not-allowed"
                   />
                 </div>
 
                 <div className="flex gap-2">
-                  <Button onClick={handleSaveProfile} className="flex-1">Save</Button>
+                  <Button onClick={handleSaveProfile} disabled={savingProfile} className="flex-1">
+                    {savingProfile ? 'Saving...' : 'Save'}
+                  </Button>
                   <Button onClick={() => {
                     setEditMode(false)
                     setEditData({ ...userProfile })

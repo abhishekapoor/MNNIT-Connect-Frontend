@@ -1,77 +1,114 @@
 import { useState, useEffect } from 'react'
+import { useParams, useNavigate } from 'react-router-dom'
 import { Card, CardContent, CardDescription, CardHeader, CardTitle } from '@/components/ui/card'
 import { Badge } from '@/components/ui/badge'
 import { Button } from '@/components/ui/button'
 import { Input } from '@/components/ui/input'
-import { Label } from '@/components/ui/label'
-import { clubs } from '@/lib/data'
-import { X, Users, Edit2, Check } from 'lucide-react'
-import { clubAdminsData } from '@/lib/clubAdminData'
+import { AlertCircle, Users, MapPin, Mail, Phone, Award, X, Search } from 'lucide-react'
+import api from '@/services/api'
+import { useAuth } from '@/context/AuthContext'
+import { useToast } from '@/hooks/use-toast'
+
+const DOMAINS = ['ALL', 'TECHNICAL', 'CULTURAL', 'SPORTS']
 
 export default function Clubs() {
+  const { id: routeClubId } = useParams()
+  const navigate = useNavigate()
+  const { user } = useAuth()
+  const { toast } = useToast()
+  const [clubsList, setClubsList] = useState([])
+  const [loading, setLoading] = useState(true)
+  const [error, setError] = useState('')
+  const [joining, setJoining] = useState(null)
+  const [domainFilter, setDomainFilter] = useState('ALL')
+  const [searchTerm, setSearchTerm] = useState('')
   const [selectedClub, setSelectedClub] = useState(null)
-  const [clubsList, setClubsList] = useState(clubs)
-  const [isEditingClub, setIsEditingClub] = useState(false)
-  const [editForm, setEditForm] = useState({})
-  const [user] = useState(JSON.parse(localStorage.getItem('user') || '{}'))
-  
-  // Check if current user is a club admin for this club
-  const isClubAdmin = user.role === 'club_admin'
-  const userClubAdminData = clubAdminsData[user.email]
-  const isAdminOfThisClub = isClubAdmin && userClubAdminData?.club.id === selectedClub?.id
 
-  // Listen for club name updates from admin
+  const currentUserId = user?.id || user?._id
+
   useEffect(() => {
-    const handleClubNameUpdate = (event) => {
-      const { clubName } = event.detail
-      setClubsList(prevClubs => 
-        prevClubs.map(club => 
-          club.id === selectedClub?.id 
-            ? { ...club, name: clubName }
-            : club
-        )
-      )
-      // Update selected club display
-      if (selectedClub?.id) {
-        setSelectedClub(prev => ({ ...prev, name: clubName }))
-      }
+    fetchClubs()
+  }, [])
+
+  useEffect(() => {
+    if (routeClubId && clubsList.length > 0) {
+      const matched = clubsList.find((c) => c._id === routeClubId)
+      if (matched) setSelectedClub(matched)
     }
+  }, [routeClubId, clubsList])
 
-    window.addEventListener('clubNameUpdated', handleClubNameUpdate)
-    return () => window.removeEventListener('clubNameUpdated', handleClubNameUpdate)
-  }, [selectedClub?.id])
-
-  const handleEditClick = () => {
-    setEditForm({
-      name: selectedClub.name,
-      description: selectedClub.description,
-      members: selectedClub.members,
-      info: selectedClub.info,
-      founded: selectedClub.founded || '',
-      location: selectedClub.location || '',
-      instagram: selectedClub.instagram || '',
-      linkedin: selectedClub.linkedin || '',
-      facebook: selectedClub.facebook || ''
-    })
-    setIsEditingClub(true)
+  const fetchClubs = async () => {
+    try {
+      setLoading(true)
+      setError('')
+      const response = await api.get('/club')
+      const fetched = response.data.clubs || []
+      setClubsList(fetched)
+      if (selectedClub) {
+        const refreshed = fetched.find((c) => c._id === selectedClub._id)
+        if (refreshed) setSelectedClub(refreshed)
+      }
+    } catch (err) {
+      console.error('Error fetching clubs:', err)
+      setError('Failed to load clubs')
+    } finally {
+      setLoading(false)
+    }
   }
 
-  const handleSaveEdit = () => {
-    const updatedClub = { ...selectedClub, ...editForm }
-    setSelectedClub(updatedClub)
-    setClubsList(prevClubs => 
-      prevClubs.map(club => 
-        club.id === selectedClub.id ? updatedClub : club
-      )
-    )
-    // Dispatch event to sync with admin sidebar
-    window.dispatchEvent(new CustomEvent('clubNameUpdated', { detail: { clubName: editForm.name } }))
-    setIsEditingClub(false)
+  const isClubMember = (club) => {
+    if (!currentUserId || !club?.members) return false
+    return club.members.some((m) => (typeof m === 'string' ? m : m._id) === currentUserId)
   }
 
-  const handleCloseModal = () => {
+  const handleJoinClub = async (clubId) => {
+    try {
+      setJoining(clubId)
+      await api.post(`/club/${clubId}/join`)
+      toast({ title: 'Joined club', description: 'You are now a member of this club.' })
+      await fetchClubs()
+    } catch (err) {
+      console.error('Error joining club:', err)
+      toast({
+        title: 'Could not join club',
+        description: err.response?.data?.message || err.message,
+        variant: 'destructive'
+      })
+    } finally {
+      setJoining(null)
+    }
+  }
+
+  const handleLeaveClub = async (clubId) => {
+    try {
+      setJoining(clubId)
+      await api.post(`/club/${clubId}/leave`)
+      toast({ title: 'Left club', description: 'You have left this club.' })
+      await fetchClubs()
+    } catch (err) {
+      console.error('Error leaving club:', err)
+      toast({
+        title: 'Could not leave club',
+        description: err.response?.data?.message || err.message,
+        variant: 'destructive'
+      })
+    } finally {
+      setJoining(null)
+    }
+  }
+
+  const filteredClubs = clubsList.filter((club) => {
+    const matchesDomain = domainFilter === 'ALL' || club.domain === domainFilter
+    const q = searchTerm.trim().toLowerCase()
+    const matchesSearch = !q ||
+      club.name?.toLowerCase().includes(q) ||
+      club.description?.toLowerCase().includes(q)
+    return matchesDomain && matchesSearch
+  })
+
+  const closeModal = () => {
     setSelectedClub(null)
-    setIsEditingClub(false)
+    if (routeClubId) navigate('/app/clubs', { replace: true })
   }
 
   return (
@@ -81,285 +118,197 @@ export default function Clubs() {
         <p className="text-muted-foreground mt-2">Explore campus clubs and join your interests</p>
       </div>
 
-      <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-3 gap-6">
-        {clubsList.map((club) => (
-          <Card 
-            key={club.id} 
-            className="hover:shadow-lg transition-shadow cursor-pointer"
-            onClick={() => setSelectedClub(club)}
-          >
-            {club.imageUrl && (
-              <img
-                src={club.imageUrl}
-                alt={club.name}
-                className="w-full h-48 object-cover rounded-t-lg"
-              />
-            )}
-            <CardHeader>
-              <CardTitle>{club.name}</CardTitle>
-              <CardDescription>{club.description}</CardDescription>
-            </CardHeader>
-            <CardContent>
-              <div className="flex items-center justify-between">
-                <Badge variant="secondary" className="flex items-center gap-1">
-                  <Users className="h-3 w-3" />
-                  {club.members} members
-                </Badge>
-                <button className="text-sm text-primary hover:underline font-medium">
-                  View Info
-                </button>
-              </div>
-            </CardContent>
-          </Card>
-        ))}
+      <div className="flex flex-col md:flex-row gap-4 md:items-center md:justify-between">
+        <div className="flex flex-wrap gap-2">
+          {DOMAINS.map((domain) => (
+            <Button
+              key={domain}
+              size="sm"
+              variant={domainFilter === domain ? 'default' : 'outline'}
+              onClick={() => setDomainFilter(domain)}
+            >
+              {domain === 'ALL' ? 'All Domains' : domain}
+            </Button>
+          ))}
+        </div>
+        <div className="relative w-full md:w-72">
+          <Search className="w-4 h-4 absolute left-3 top-3 text-muted-foreground" />
+          <Input
+            placeholder="Search clubs..."
+            value={searchTerm}
+            onChange={(e) => setSearchTerm(e.target.value)}
+            className="pl-9"
+          />
+        </div>
       </div>
 
-      {/* Club Info Modal */}
-      {selectedClub && (
-        <div className="fixed inset-0 z-50 bg-black/50 flex items-center justify-center p-4">
-          <Card className="w-full max-w-2xl max-h-screen overflow-y-auto">
-            <CardHeader className="flex flex-row items-start justify-between space-y-0 pb-2">
-              {isEditingClub ? (
-                <div className="space-y-4 w-full max-h-96 overflow-y-auto pr-4">
-                  <Label>Club Name</Label>
-                  <Input
-                    value={editForm.name}
-                    onChange={(e) => setEditForm({ ...editForm, name: e.target.value })}
-                  />
-                  <Label>Description</Label>
-                  <Input
-                    value={editForm.description}
-                    onChange={(e) => setEditForm({ ...editForm, description: e.target.value })}
-                  />
-                  <Label>About</Label>
-                  <Input
-                    value={editForm.info}
-                    onChange={(e) => setEditForm({ ...editForm, info: e.target.value })}
-                  />
-                  <Label>Members</Label>
-                  <Input
-                    type="number"
-                    value={editForm.members}
-                    onChange={(e) => setEditForm({ ...editForm, members: parseInt(e.target.value) })}
-                  />
-                  <Label>Founded Year</Label>
-                  <Input
-                    value={editForm.founded}
-                    onChange={(e) => setEditForm({ ...editForm, founded: e.target.value })}
-                  />
-                  <Label>Location</Label>
-                  <Input
-                    value={editForm.location}
-                    onChange={(e) => setEditForm({ ...editForm, location: e.target.value })}
-                  />
-                  <Label>Instagram</Label>
-                  <Input
-                    value={editForm.instagram}
-                    onChange={(e) => setEditForm({ ...editForm, instagram: e.target.value })}
-                    placeholder="@username"
-                  />
-                  <Label>LinkedIn</Label>
-                  <Input
-                    value={editForm.linkedin}
-                    onChange={(e) => setEditForm({ ...editForm, linkedin: e.target.value })}
-                  />
-                  <Label>Facebook</Label>
-                  <Input
-                    value={editForm.facebook}
-                    onChange={(e) => setEditForm({ ...editForm, facebook: e.target.value })}
-                  />
-                  <div className="flex gap-2 pt-4">
-                    <Button onClick={handleSaveEdit} className="flex-1 gap-2">
-                      <Check className="w-4 h-4" />
-                      Save Changes
-                    </Button>
-                    <Button 
-                      variant="outline" 
-                      onClick={() => setIsEditingClub(false)} 
-                      className="flex-1"
-                    >
-                      Cancel
-                    </Button>
+      {error && (
+        <div className="p-4 bg-red-50 border border-red-200 rounded-lg flex items-center gap-3">
+          <AlertCircle className="w-5 h-5 text-red-600" />
+          <p className="text-red-800">{error}</p>
+        </div>
+      )}
+
+      {loading ? (
+        <p className="text-muted-foreground">Loading clubs...</p>
+      ) : filteredClubs.length === 0 ? (
+        <p className="text-muted-foreground">No clubs match your current filter.</p>
+      ) : (
+        <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-3 gap-6">
+          {filteredClubs.map((club) => {
+            const member = isClubMember(club)
+            return (
+              <Card
+                key={club._id}
+                className="hover:shadow-lg transition-shadow flex flex-col justify-between"
+              >
+                <CardHeader>
+                  <div className="flex items-start justify-between gap-2">
+                    <CardTitle className="text-lg">{club.name}</CardTitle>
+                    <Badge variant="outline">{club.domain}</Badge>
                   </div>
-                </div>
-              ) : (
-                <>
-                  <div className="space-y-2">
-                    <CardTitle className="text-2xl">{selectedClub.name}</CardTitle>
-                    <CardDescription>{selectedClub.description}</CardDescription>
+                  {club.description && (
+                    <CardDescription className="mt-2 line-clamp-2">{club.description}</CardDescription>
+                  )}
+                </CardHeader>
+                <CardContent className="space-y-4">
+                  <div className="space-y-1.5 text-sm">
+                    {club.location && (
+                      <p className="flex items-center gap-1.5 text-muted-foreground">
+                        <MapPin className="w-4 h-4 shrink-0" />
+                        <span>{club.location}</span>
+                      </p>
+                    )}
+                    {club.contactEmail && (
+                      <p className="flex items-center gap-1.5 text-muted-foreground">
+                        <Mail className="w-4 h-4 shrink-0" />
+                        <span className="truncate">{club.contactEmail}</span>
+                      </p>
+                    )}
+                    <p className="flex items-center gap-1.5 text-muted-foreground">
+                      <Users className="w-4 h-4 shrink-0" />
+                      <strong>{club.members?.length || 0} members</strong>
+                    </p>
                   </div>
                   <div className="flex gap-2">
-                    {isAdminOfThisClub && (
-                      <button
-                        onClick={handleEditClick}
-                        className="p-2 hover:bg-muted rounded-lg transition-colors"
-                        title="Edit club details"
-                      >
-                        <Edit2 className="h-5 w-5 text-primary" />
-                      </button>
-                    )}
-                    <button
-                      onClick={handleCloseModal}
-                      className="p-2 hover:bg-muted rounded-lg transition-colors"
+                    <Button
+                      variant="outline"
+                      className="flex-1"
+                      onClick={() => setSelectedClub(club)}
                     >
-                      <X className="h-5 w-5" />
-                    </button>
+                      Details
+                    </Button>
+                    {member ? (
+                      <Button
+                        className="flex-1"
+                        variant="destructive"
+                        disabled={joining === club._id}
+                        onClick={() => handleLeaveClub(club._id)}
+                      >
+                        {joining === club._id ? 'Leaving...' : 'Leave Club'}
+                      </Button>
+                    ) : (
+                      <Button
+                        className="flex-1"
+                        disabled={joining === club._id}
+                        onClick={() => handleJoinClub(club._id)}
+                      >
+                        {joining === club._id ? 'Joining...' : 'Join Club'}
+                      </Button>
+                    )}
                   </div>
-                </>
-              )}
+                </CardContent>
+              </Card>
+            )
+          })}
+        </div>
+      )}
+
+      {selectedClub && (
+        <div
+          className="fixed inset-0 z-50 flex items-center justify-center bg-black/50 p-4"
+          onClick={closeModal}
+        >
+          <Card
+            className="w-full max-w-lg max-h-[85vh] overflow-y-auto"
+            onClick={(e) => e.stopPropagation()}
+          >
+            <CardHeader>
+              <div className="flex items-start justify-between gap-4">
+                <div>
+                  <CardTitle className="text-2xl">{selectedClub.name}</CardTitle>
+                  <div className="mt-2 flex items-center gap-2">
+                    <Badge>{selectedClub.domain}</Badge>
+                    <span className="text-sm text-muted-foreground">
+                      {selectedClub.members?.length || 0} members
+                    </span>
+                  </div>
+                </div>
+                <button onClick={closeModal} className="p-1 rounded-md hover:bg-muted">
+                  <X className="w-5 h-5" />
+                </button>
+              </div>
             </CardHeader>
-
-            {selectedClub.imageUrl && (
-              <div className="px-6">
-                <img
-                  src={selectedClub.imageUrl}
-                  alt={selectedClub.name}
-                  className="w-full h-64 object-cover rounded-lg"
-                />
-              </div>
-            )}
-
-            <CardContent className="space-y-6 pt-6">
-              <div className="grid grid-cols-2 gap-4">
+            <CardContent className="space-y-4 text-sm">
+              {selectedClub.description && (
                 <div>
-                  <p className="text-sm text-muted-foreground">Total Members</p>
-                  <p className="text-2xl font-bold">{selectedClub.members}</p>
-                </div>
-                <div>
-                  <p className="text-sm text-muted-foreground">Status</p>
-                  <Badge>Active</Badge>
-                </div>
-              </div>
-
-              <div>
-                <h3 className="font-semibold text-lg mb-2">About this Club</h3>
-                <p className="text-muted-foreground leading-relaxed">
-                  {selectedClub.info}
-                </p>
-              </div>
-
-              {(selectedClub.founded || selectedClub.location) && (
-                <div className="grid grid-cols-2 gap-4 border-t pt-4">
-                  {selectedClub.founded && (
-                    <div>
-                      <p className="text-sm text-muted-foreground">Founded</p>
-                      <p className="font-semibold">{selectedClub.founded}</p>
-                    </div>
-                  )}
-                  {selectedClub.location && (
-                    <div>
-                      <p className="text-sm text-muted-foreground">Location</p>
-                      <p className="font-semibold">{selectedClub.location}</p>
-                    </div>
-                  )}
+                  <p className="font-semibold mb-1">About</p>
+                  <p className="text-muted-foreground">{selectedClub.description}</p>
                 </div>
               )}
-
-              {(selectedClub.instagram || selectedClub.linkedin || selectedClub.facebook) && (
-                <div className="border-t pt-4">
-                  <h3 className="font-semibold text-lg mb-3">Social Media</h3>
-                  <div className="space-y-2">
-                    {selectedClub.instagram && (
-                      <p className="text-sm"><span className="font-semibold">Instagram:</span> {selectedClub.instagram}</p>
-                    )}
-                    {selectedClub.linkedin && (
-                      <p className="text-sm"><span className="font-semibold">LinkedIn:</span> {selectedClub.linkedin}</p>
-                    )}
-                    {selectedClub.facebook && (
-                      <p className="text-sm"><span className="font-semibold">Facebook:</span> {selectedClub.facebook}</p>
-                    )}
+              {selectedClub.achievements && (
+                <div className="flex items-start gap-2">
+                  <Award className="w-4 h-4 text-primary mt-0.5 shrink-0" />
+                  <div>
+                    <p className="font-semibold">Achievements</p>
+                    <p className="text-muted-foreground">{selectedClub.achievements}</p>
                   </div>
                 </div>
               )}
-
-              <div className="border-t pt-4">
-                <h3 className="font-semibold text-lg mb-2">Activities</h3>
-                <ul className="space-y-2">
-                  {selectedClub.name === 'Application Club' && (
-                    <>
-                      <li className="text-sm text-muted-foreground">• Weekly project collaboration</li>
-                      <li className="text-sm text-muted-foreground">• App development workshops</li>
-                      <li className="text-sm text-muted-foreground">• Hackathon participation</li>
-                    </>
-                  )}
-                  {selectedClub.name === 'Computer Coding Club' && (
-                    <>
-                      <li className="text-sm text-muted-foreground">• Competitive programming contests</li>
-                      <li className="text-sm text-muted-foreground">• Algorithm learning sessions</li>
-                      <li className="text-sm text-muted-foreground">• Code review meetings</li>
-                    </>
-                  )}
-                  {selectedClub.name === 'Dramatic Society' && (
-                    <>
-                      <li className="text-sm text-muted-foreground">• Theatre productions</li>
-                      <li className="text-sm text-muted-foreground">• Acting workshops</li>
-                      <li className="text-sm text-muted-foreground">• Drama nights and performances</li>
-                    </>
-                  )}
-                  {selectedClub.name === 'Media Club' && (
-                    <>
-                      <li className="text-sm text-muted-foreground">• Photography expeditions</li>
-                      <li className="text-sm text-muted-foreground">• Video production</li>
-                      <li className="text-sm text-muted-foreground">• Content creation workshops</li>
-                    </>
-                  )}
-                  {selectedClub.name === 'Quiz Club' && (
-                    <>
-                      <li className="text-sm text-muted-foreground">• Weekly quiz competitions</li>
-                      <li className="text-sm text-muted-foreground">• Knowledge building sessions</li>
-                      <li className="text-sm text-muted-foreground">• National quiz participations</li>
-                    </>
-                  )}
-                  {selectedClub.name === 'Literary Club' && (
-                    <>
-                      <li className="text-sm text-muted-foreground">• Book club meetings</li>
-                      <li className="text-sm text-muted-foreground">• Poetry recitations</li>
-                      <li className="text-sm text-muted-foreground">• Writing workshops</li>
-                    </>
-                  )}
-                  {selectedClub.name === 'Dance Club' && (
-                    <>
-                      <li className="text-sm text-muted-foreground">• Dance classes and training</li>
-                      <li className="text-sm text-muted-foreground">• Performance events</li>
-                      <li className="text-sm text-muted-foreground">• Inter-college competitions</li>
-                    </>
-                  )}
-                  {selectedClub.name === 'Green Club' && (
-                    <>
-                      <li className="text-sm text-muted-foreground">• Tree planting drives</li>
-                      <li className="text-sm text-muted-foreground">• Environmental awareness</li>
-                      <li className="text-sm text-muted-foreground">• Sustainability initiatives</li>
-                    </>
-                  )}
-                  {selectedClub.name === 'Robotic Club' && (
-                    <>
-                      <li className="text-sm text-muted-foreground">• Robot building and programming</li>
-                      <li className="text-sm text-muted-foreground">• Robotics competitions</li>
-                      <li className="text-sm text-muted-foreground">• Innovation challenges</li>
-                    </>
-                  )}
-                  {selectedClub.name === 'Athletic Club' && (
-                    <>
-                      <li className="text-sm text-muted-foreground">• Sports training sessions</li>
-                      <li className="text-sm text-muted-foreground">• Inter-college tournaments</li>
-                      <li className="text-sm text-muted-foreground">• Fitness programs</li>
-                    </>
-                  )}
-                  {selectedClub.name === 'Lifting Club' && (
-                    <>
-                      <li className="text-sm text-muted-foreground">• Strength training programs</li>
-                      <li className="text-sm text-muted-foreground">• Weightlifting competitions</li>
-                      <li className="text-sm text-muted-foreground">• Expert coaching sessions</li>
-                    </>
-                  )}
-                </ul>
+              <div className="space-y-1.5 pt-2 border-t">
+                {selectedClub.location && (
+                  <p className="flex items-center gap-2">
+                    <MapPin className="w-4 h-4 text-muted-foreground" />
+                    <span>{selectedClub.location}</span>
+                  </p>
+                )}
+                {selectedClub.contactEmail && (
+                  <p className="flex items-center gap-2">
+                    <Mail className="w-4 h-4 text-muted-foreground" />
+                    <span>{selectedClub.contactEmail}</span>
+                  </p>
+                )}
+                {selectedClub.contactPhone && (
+                  <p className="flex items-center gap-2">
+                    <Phone className="w-4 h-4 text-muted-foreground" />
+                    <span>{selectedClub.contactPhone}</span>
+                  </p>
+                )}
+                {selectedClub.clubAdmin?.name && (
+                  <p className="text-muted-foreground">
+                    <strong>Coordinator:</strong> {selectedClub.clubAdmin.name}
+                  </p>
+                )}
               </div>
-
-              <div className="flex gap-2 pt-4 border-t">
-                <Button className="flex-1">Join Club</Button>
-                <Button variant="outline" className="flex-1" onClick={() => setSelectedClub(null)}>
-                  Close
-                </Button>
+              <div className="pt-2">
+                {isClubMember(selectedClub) ? (
+                  <Button
+                    className="w-full"
+                    variant="destructive"
+                    disabled={joining === selectedClub._id}
+                    onClick={() => handleLeaveClub(selectedClub._id)}
+                  >
+                    {joining === selectedClub._id ? 'Leaving...' : 'Leave Club'}
+                  </Button>
+                ) : (
+                  <Button
+                    className="w-full"
+                    disabled={joining === selectedClub._id}
+                    onClick={() => handleJoinClub(selectedClub._id)}
+                  >
+                    {joining === selectedClub._id ? 'Joining...' : 'Join Club'}
+                  </Button>
+                )}
               </div>
             </CardContent>
           </Card>

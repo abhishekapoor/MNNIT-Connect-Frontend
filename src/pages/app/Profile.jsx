@@ -1,6 +1,5 @@
 import { useState, useEffect } from 'react'
-import { useContext } from 'react'
-import { AuthContext } from '@/context/AuthContext'
+import { useAuth } from '@/context/AuthContext'
 import { Card, CardContent, CardDescription, CardHeader, CardTitle } from '@/components/ui/card'
 import { Button } from '@/components/ui/button'
 import { Input } from '@/components/ui/input'
@@ -9,7 +8,7 @@ import { useToast } from '@/hooks/use-toast'
 import api from '@/services/api'
 
 export default function Profile() {
-  const { user } = useContext(AuthContext)
+  const { updateProfile } = useAuth()
   const { toast } = useToast()
   const [loading, setLoading] = useState(false)
   const [isEditing, setIsEditing] = useState(false)
@@ -17,7 +16,9 @@ export default function Profile() {
     name: '',
     regNo: '',
     course: '',
-    branch: ''
+    branch: '',
+    phoneNumber: '',
+    bio: ''
   })
   const [originalData, setOriginalData] = useState({})
 
@@ -30,17 +31,18 @@ export default function Profile() {
       setLoading(true)
       const res = await api.get('/auth/profile')
       const { user } = res.data
-      setFormData({
-        name: user.name,
-        regNo: user.regNo,
-        course: user.course,
-        branch: user.branch
-      })
+      const loaded = {
+        name: user.name || '',
+        regNo: user.regNo || '',
+        course: user.course || '',
+        branch: user.branch || '',
+        phoneNumber: user.phoneNumber || '',
+        bio: user.bio || ''
+      }
+      setFormData(loaded)
       setOriginalData({
-        name: user.name,
-        regNo: user.regNo,
-        course: user.course,
-        branch: user.branch
+        ...loaded,
+        email: user.email || ''
       })
     } catch (error) {
       console.error('Error fetching profile:', error)
@@ -65,14 +67,14 @@ export default function Profile() {
   const handleSave = async () => {
     try {
       setLoading(true)
-      const res = await api.put('/auth/profile/update', formData)
-      
+      await updateProfile(formData)
+
       toast({
         title: 'Success',
         description: 'Profile updated successfully'
       })
-      
-      setOriginalData(formData)
+
+      setOriginalData(prev => ({ ...prev, ...formData }))
       setIsEditing(false)
     } catch (error) {
       console.error('Error updating profile:', error)
@@ -81,15 +83,28 @@ export default function Profile() {
         description: error.response?.data?.message || 'Failed to update profile',
         variant: 'destructive'
       })
-      // Revert changes
-      setFormData(originalData)
+      setFormData({
+        name: originalData.name || '',
+        regNo: originalData.regNo || '',
+        course: originalData.course || '',
+        branch: originalData.branch || '',
+        phoneNumber: originalData.phoneNumber || '',
+        bio: originalData.bio || ''
+      })
     } finally {
       setLoading(false)
     }
   }
 
   const handleCancel = () => {
-    setFormData(originalData)
+    setFormData({
+      name: originalData.name || '',
+      regNo: originalData.regNo || '',
+      course: originalData.course || '',
+      branch: originalData.branch || '',
+      phoneNumber: originalData.phoneNumber || '',
+      bio: originalData.bio || ''
+    })
     setIsEditing(false)
   }
 
@@ -175,6 +190,34 @@ export default function Profile() {
                     onChange={handleChange}
                     disabled={!isEditing}
                     placeholder="Enter your branch"
+                  />
+                </div>
+
+                {/* Phone Number */}
+                <div className="space-y-2">
+                  <Label htmlFor="phoneNumber">Phone Number</Label>
+                  <Input
+                    id="phoneNumber"
+                    name="phoneNumber"
+                    value={formData.phoneNumber}
+                    onChange={handleChange}
+                    disabled={!isEditing}
+                    placeholder="Enter your phone number"
+                  />
+                </div>
+
+                {/* Bio */}
+                <div className="space-y-2 md:col-span-2">
+                  <Label htmlFor="bio">Bio</Label>
+                  <textarea
+                    id="bio"
+                    name="bio"
+                    rows={3}
+                    value={formData.bio}
+                    onChange={handleChange}
+                    disabled={!isEditing}
+                    placeholder="Tell others a bit about yourself"
+                    className="w-full px-3 py-2 border border-input rounded-md bg-background text-sm disabled:opacity-60"
                   />
                 </div>
               </div>

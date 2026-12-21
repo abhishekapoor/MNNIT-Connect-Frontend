@@ -1,40 +1,71 @@
 import { useLocation, Link, Outlet, useNavigate } from 'react-router-dom'
-import { GraduationCap, Menu, X, Edit2, Check } from 'lucide-react'
+import { GraduationCap, Menu, X, Edit2, Check, LogOut } from 'lucide-react'
 import { Button } from '@/components/ui/button'
 import { Input } from '@/components/ui/input'
 import { useState, useEffect } from 'react'
-import { clubAdminsData } from '@/lib/clubAdminData'
+import { useAuth } from '@/context/AuthContext'
+import api from '@/services/api'
 
 export default function AdminLayout() {
   const navigate = useNavigate()
   const location = useLocation()
+  const { user, logout } = useAuth()
   const [sidebarOpen, setSidebarOpen] = useState(false)
   const [isEditingClub, setIsEditingClub] = useState(false)
+  const [clubId, setClubId] = useState(null)
   const [clubName, setClubName] = useState('')
   const [editedClubName, setEditedClubName] = useState('')
-  
-  const user = JSON.parse(localStorage.getItem('user') || '{}')
-  const isClubAdmin = user.role === 'club_admin'
+  const [savingClub, setSavingClub] = useState(false)
 
-  // Get club data on load
+  const isClubAdmin = user?.role === 'CLUB_ADMIN'
+
+  // Fetch managed club from backend
   useEffect(() => {
-    if (isClubAdmin) {
-      const userData = clubAdminsData[user.email]
-      if (userData) {
-        setClubName(userData.club.name)
-        setEditedClubName(userData.club.name)
+    if (!isClubAdmin || !user) return
+    let active = true
+    const loadManagedClub = async () => {
+      try {
+        const res = await api.get('/club')
+        const clubs = res.data.clubs || []
+        const userId = user.id || user._id
+        const managed = clubs.find(
+          (c) => c.clubAdmin?._id === userId || c.clubAdmin?.email === user.email
+        )
+        if (active && managed) {
+          setClubId(managed._id)
+          setClubName(managed.name)
+          setEditedClubName(managed.name)
+        }
+      } catch (err) {
+        console.error('Error loading club for admin layout:', err)
       }
     }
-  }, [user.email, isClubAdmin])
+    loadManagedClub()
+    return () => { active = false }
+  }, [user, isClubAdmin])
 
-  const handleSaveClubName = () => {
-    setClubName(editedClubName)
-    // Store in localStorage for persistence
-    const updatedUser = { ...user, clubName: editedClubName }
-    localStorage.setItem('user', JSON.stringify(updatedUser))
-    // Broadcast to other components
-    window.dispatchEvent(new CustomEvent('clubNameUpdated', { detail: { clubName: editedClubName } }))
-    setIsEditingClub(false)
+  const handleSaveClubName = async () => {
+    const trimmed = editedClubName.trim()
+    if (!trimmed || !clubId) {
+      setIsEditingClub(false)
+      return
+    }
+    try {
+      setSavingClub(true)
+      await api.put(`/club/${clubId}`, { name: trimmed })
+      setClubName(trimmed)
+      window.dispatchEvent(new CustomEvent('clubNameUpdated', { detail: { clubName: trimmed, clubId } }))
+      setIsEditingClub(false)
+    } catch (err) {
+      console.error('Error updating club name:', err)
+    } finally {
+      setSavingClub(false)
+    }
+  }
+
+  const handleLogout = async () => {
+    await logout()
+    navigate('/login')
   }
 
   return (
@@ -88,10 +119,11 @@ export default function AdminLayout() {
                   <Button
                     size="sm"
                     onClick={handleSaveClubName}
+                    disabled={savingClub}
                     className="w-full h-7 text-xs"
                   >
                     <Check className="w-3 h-3 mr-1" />
-                    Save
+                    {savingClub ? 'Saving...' : 'Save'}
                   </Button>
                 </div>
               ) : (
@@ -146,7 +178,13 @@ export default function AdminLayout() {
         </div>
 
         <div className="absolute bottom-0 left-0 right-0 p-4 border-t">
-          {/* Empty or add logout here if needed */}
+          <button
+            onClick={handleLogout}
+            className="flex items-center gap-3 px-4 py-2 rounded-lg w-full text-muted-foreground hover:bg-accent hover:text-accent-foreground transition-colors"
+          >
+            <LogOut className="w-5 h-5" />
+            <span>Logout</span>
+          </button>
         </div>
       </aside>
 

@@ -1,7 +1,7 @@
 import * as React from "react"
 
-const TOAST_LIMIT = 1
-const TOAST_REMOVE_DELAY = 1000000
+const TOAST_LIMIT = 3
+const TOAST_REMOVE_DELAY = 5000
 
 const actionTypes = {
   ADD_TOAST: "ADD_TOAST",
@@ -38,7 +38,7 @@ function toastReducer(state, action) {
 
       if (toastId) {
         setTimeout(() => {
-          toastReducer(state, {
+          dispatch({
             type: actionTypes.REMOVE_TOAST,
             toastId: toastId,
           })
@@ -46,7 +46,7 @@ function toastReducer(state, action) {
       } else {
         state.toasts.forEach((toast) => {
           setTimeout(() => {
-            toastReducer(state, {
+            dispatch({
               type: actionTypes.REMOVE_TOAST,
               toastId: toast.id,
             })
@@ -119,17 +119,19 @@ function toast(props) {
     })
   const dismiss = () => dispatch({ type: actionTypes.DISMISS_TOAST, toastId: id })
 
-  dispatch({
-    type: actionTypes.ADD_TOAST,
-    toast: {
-      ...props,
-      id,
-      open: true,
-      onOpenChange: (open) => {
-        if (!open) dismiss()
+    dispatch({
+      type: actionTypes.ADD_TOAST,
+      toast: {
+        ...props,
+        id,
+        open: true,
+        onOpenChange: (open) => {
+          if (!open) dismiss()
+        },
       },
-    },
-  })
+    })
+
+    setTimeout(() => dismiss(), TOAST_REMOVE_DELAY)
 
   return {
     id: id,
@@ -144,7 +146,7 @@ function useToast() {
   React.useEffect(() => {
     const unsubscribe = subscribe(setState)
     return unsubscribe
-  }, [state])
+  }, [])
 
   return {
     ...state,
