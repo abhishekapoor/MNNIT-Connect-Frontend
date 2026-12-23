@@ -12,14 +12,12 @@ import Timetable from './pages/app/Timetable'
 import LostAndFound from './pages/app/LostAndFound'
 import Profile from './pages/app/Profile'
 import AdminLayout from './pages/admin/AdminLayout'
-import ClubAdminDashboard from './pages/admin/ClubAdminDashboard'
 import SuperAdminDashboard from './pages/admin/SuperAdminDashboard'
 import { Toaster } from '@/components/ui/toaster'
 import { AuthProvider } from './context/AuthContext'
 
 function getHomePathForRole(role) {
   if (role === 'ADMIN') return '/admin/super'
-  if (role === 'CLUB_ADMIN') return '/admin/club'
   return '/app/dashboard'
 }
 
@@ -63,7 +61,6 @@ function App() {
               <Route index element={<Navigate to="dashboard" replace />} />
               <Route path="dashboard" element={<Dashboard />} />
               <Route path="clubs" element={<Clubs />} />
-              <Route path="clubs/:id" element={<Clubs />} />
               <Route path="events" element={<Events />} />
               <Route path="resources" element={<Resources />} />
               <Route path="timetable" element={<Timetable />} />
@@ -77,13 +74,7 @@ function App() {
                 <AdminLayout />
               </ProtectedRoute>
             }>
-              <Route index element={<AdminIndexRedirect />} />
-              <Route path="club" element={
-                <ProtectedRoute requiredRole="CLUB_ADMIN">
-                  <ClubAdminDashboard />
-                </ProtectedRoute>
-              } />
-              <Route path="SuperAdminDashboard" element={
+              <Route path="super" element={
                 <ProtectedRoute requiredRole="ADMIN">
                   <SuperAdminDashboard />
                 </ProtectedRoute>

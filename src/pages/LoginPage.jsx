@@ -33,10 +33,8 @@ export default function LoginPage() {
       // Backend returns the user's actual role from the database
       const userData = await login(email.trim(), password)
 
-      if (userData.role === 'CLUB_ADMIN') {
-        navigate('/admin/ClubAdminDashboard')
-      } else if (userData.role === 'ADMIN') {
-        navigate('/admin/SuperAdminDashboard')
+      if (userData.role === 'ADMIN') {
+        navigate('/admin/super')
       } else {
         navigate('/app/dashboard')
       }
@@ -136,7 +134,6 @@ export default function LoginPage() {
                     <Input 
                       id="email" 
                       type="email" 
-                      placeholder="m@example.com"
                       value={email}
                       onChange={(e) => setEmail(e.target.value)}
                       required

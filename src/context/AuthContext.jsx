@@ -59,8 +59,7 @@ export function AuthProvider({ children }) {
         email: user.email,
         name: user.name,
         role: user.role,
-        token: token,
-        clubId: user.clubId || null,
+        token: token
       }
 
       // Store token in localStorage for API requests
@@ -88,19 +87,6 @@ export function AuthProvider({ children }) {
       return response.data
     } catch (err) {
       console.error('Error fetching admin details:', err)
-      throw err
-    }
-  }
-
-  // Fetch club data for club admin
-  const fetchClubData = async (clubId, token) => {
-    try {
-      const response = await api.get(`/club/${clubId}`, {
-        headers: { Authorization: `Bearer ${token}` },
-      })
-      return response.data
-    } catch (err) {
-      console.error('Error fetching club data:', err)
       throw err
     }
   }
@@ -158,11 +144,9 @@ export function AuthProvider({ children }) {
     login,
     logout,
     fetchAdminDetails,
-    fetchClubData,
     updateProfile,
     isAuthenticated: !!user,
     isAdmin: user?.role === 'ADMIN',
-    isClubAdmin: user?.role === 'CLUB_ADMIN',
   }
 
   return (

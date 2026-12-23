@@ -1,37 +1,61 @@
-import { useState } from 'react'
+import { useEffect, useState } from 'react'
 import { useNavigate } from 'react-router-dom'
 import { Card, CardContent, CardDescription, CardHeader, CardTitle } from '@/components/ui/card'
 import { Button } from '@/components/ui/button'
 import { Input } from '@/components/ui/input'
 import { Label } from '@/components/ui/label'
-import { 
-  BarChart3, Users, Calendar, FileText, Shield, Plus, Edit2, Trash2, 
-  CheckCircle, XCircle, AlertCircle, Download, Upload, Mail, Phone, LogOut
-} from 'lucide-react'
+import { Badge } from '@/components/ui/badge'
+import { useAuth } from '@/context/AuthContext'
+import api from '@/services/api'
+import { ACADEMIC_OPTIONS, CLUB_CATEGORIES, DAYS, SECTIONS } from '@/constants/academics'
+import { Users, Calendar, FileText, Shield, Plus, Trash2, Mail, Phone, LogOut, ExternalLink } from 'lucide-react'
+
+const selectClass = 'w-full rounded-md border border-input bg-background px-3 py-2 text-sm'
 
 export default function SuperAdminDashboard() {
   const navigate = useNavigate()
-  const [isEditingProfile, setIsEditingProfile] = useState(false)
-
-  // Super Admin Profile
-  const [adminProfile, setAdminProfile] = useState({
-    name: 'Dr. Vikram Sharma',
-    email: 'vikram.sharma@mnnit.ac.in',
-    phone: '+91-9876543221',
+  const { user, logout } = useAuth()
+  const adminProfile = {
+    name: user?.name || 'Super Admin',
+    email: user?.email || '',
+    phone: user?.phoneNumber || 'Not provided',
     position: 'Platform Administrator',
-    department: 'Computer Science & Engineering',
-    joinedDate: 'January 2020',
-    image: 'https://api.dicebear.com/7.x/avataaars/svg?seed=Vikram',
-    accessLevel: 'Super Admin'
+    accessLevel: user?.role || 'ADMIN'
+  }
+  const [activeTab, setActiveTab] = useState('users')
+  const [feedback, setFeedback] = useState({ type: '', text: '' })
+  const [users, setUsers] = useState([])
+  const [userSearch, setUserSearch] = useState('')
+  const [usersError, setUsersError] = useState('')
+  const [clubs, setClubs] = useState([])
+  const [resources, setResources] = useState([])
+  const [clubForm, setClubForm] = useState({
+    name: '',
+    category: 'TECHNICAL',
+    description: '',
+    socialLink: ''
   })
-
-  const [editForm, setEditForm] = useState(adminProfile)
-
-  const [stats, setStats] = useState({
-    totalEvents: 156,
-    totalClubs: 24,
-    totalUsers: 2450,
-    pendingApprovals: 12,
+  const [resForm, setResForm] = useState({
+    course: 'B.Tech',
+    branch: 'CSE',
+    semester: '1',
+    driveLink: ''
+  })
+  const [ttFilter, setTtFilter] = useState({
+    course: 'B.Tech',
+    branch: 'CSE',
+    semester: '1',
+    section: 'A'
+  })
+  const [slots, setSlots] = useState([])
+  const [originalSlots, setOriginalSlots] = useState([])
+  const [newSlot, setNewSlot] = useState({
+    dayOfWeek: DAYS[0],
+    startTime: '09:00',
+    endTime: '10:00',
+    subjectName: '',
+    room: '',
+    faculty: ''
   })
 
   const notify = (type, text) => {
@@ -50,39 +74,43 @@ export default function SuperAdminDashboard() {
     try {
       const { data } = await api.get(`/admin/users?search=${encodeURIComponent(query)}`)
       setUsers(data.users || [])
+      setUsersError('')
     } catch (err) {
-      console.error(err)
+      setUsersError(err.response?.data?.message || 'User management is unavailable from the current backend.')
     }
   }
 
   const fetchClubs = async () => {
     try {
-      const { data } = await api.get('/admin/clubs')
+      const { data } = await api.get('/club')
       setClubs(data.clubs || [])
     } catch (err) {
-      console.error(err)
+      notify('error', err.response?.data?.message || 'Failed to load clubs')
     }
   }
 
   const fetchResources = async () => {
     try {
-      const { data } = await api.get('/admin/semester-resources')
+      const { data } = await api.get('/material/semester-resources')
       setResources(data.resources || [])
     } catch (err) {
-      console.error(err)
+      notify('error', err.response?.data?.message || 'Failed to load semester resources')
     }
   }
 
   const loadTimetable = async () => {
     try {
       const params = new URLSearchParams({
-        ...ttFilter,
-        section: ttFilter.course === 'B.Tech' ? ttFilter.section : 'A',
+        branch: ttFilter.branch,
+        year: String(Math.ceil(Number(ttFilter.semester) / 2)),
+        ...(ttFilter.course === 'B.Tech' ? { section: ttFilter.section } : {})
       })
-      const { data } = await api.get(`/admin/timetable?${params}`)
-      setSlots(data.timetable?.slots || [])
+      const { data } = await api.get(`/timetable?${params}`)
+      const loadedSlots = data.data || []
+      setSlots(loadedSlots)
+      setOriginalSlots(loadedSlots)
     } catch (err) {
-      console.error(err)
+      notify('error', err.response?.data?.message || 'Failed to load timetable')
     }
   }
 
@@ -98,14 +126,19 @@ export default function SuperAdminDashboard() {
       fetchUsers(userSearch)
       fetchClubs()
     } catch (err) {
-      notify('error', err.response?.data?.message || 'Failed to update role')
+      notify('error', err.response?.data?.message || 'Role management is unavailable from the current backend.')
     }
   }
 
   const handleCreateClub = async (e) => {
     e.preventDefault()
     try {
-      await api.post('/admin/clubs', clubForm)
+      await api.post('/club', {
+        name: clubForm.name,
+        domain: clubForm.category,
+        description: clubForm.description,
+        socialLinks: { website: clubForm.socialLink }
+      })
       notify('success', 'Club created successfully')
       setClubForm({ name: '', category: 'TECHNICAL', description: '', socialLink: '' })
       fetchClubs()
@@ -117,7 +150,7 @@ export default function SuperAdminDashboard() {
   const handleSaveResource = async (e) => {
     e.preventDefault()
     try {
-      await api.post('/admin/semester-resource', resForm)
+      await api.post('/material/semester-resource', resForm)
       notify('success', 'Semester study material Drive link saved!')
       setResForm((prev) => ({ ...prev, driveLink: '' }))
       fetchResources()
@@ -134,14 +167,39 @@ export default function SuperAdminDashboard() {
     setNewSlot((prev) => ({ ...prev, subjectName: '', room: '', faculty: '' }))
   }
 
-  const handleSaveProfile = () => {
-    setAdminProfile(editForm)
-    setIsEditingProfile(false)
-    alert('Profile updated successfully!')
+  const handleSaveTimetable = async () => {
+    const remainingIds = new Set(slots.filter((slot) => slot._id).map((slot) => slot._id))
+    const removedSlots = originalSlots.filter((slot) => !remainingIds.has(slot._id))
+    const addedSlots = slots.filter((slot) => !slot._id)
+    const year = Math.ceil(Number(ttFilter.semester) / 2)
+
+    try {
+      for (const slot of removedSlots) {
+        await api.delete(`/timetable/${slot._id}`)
+      }
+      for (const slot of addedSlots) {
+        await api.post('/timetable', {
+          branch: ttFilter.branch,
+          year,
+          ...(ttFilter.course === 'B.Tech' ? { section: ttFilter.section } : {}),
+          day: slot.dayOfWeek,
+          subject: slot.subjectName,
+          faculty: slot.faculty,
+          room: slot.room,
+          startTime: slot.startTime,
+          endTime: slot.endTime
+        })
+      }
+      notify('success', 'Timetable published successfully')
+      await loadTimetable()
+    } catch (err) {
+      notify('error', err.response?.data?.message || 'Failed to publish timetable')
+      await loadTimetable()
+    }
   }
 
-  const handleLogout = () => {
-    localStorage.removeItem('user')
+  const handleLogout = async () => {
+    await logout()
     navigate('/login')
   }
 
@@ -151,11 +209,12 @@ export default function SuperAdminDashboard() {
       <div className="grid grid-cols-1 md:grid-cols-4 gap-4">
         <Card className="md:col-span-1">
           <CardHeader className="text-center">
-            <img 
-              src={adminProfile.image} 
-              alt={adminProfile.name}
-              className="w-24 h-24 rounded-full mx-auto mb-4 border-4 border-primary"
-            />
+            <div
+              aria-label={adminProfile.name}
+              className="w-24 h-24 rounded-full mx-auto mb-4 border-4 border-primary bg-primary/10 flex items-center justify-center text-2xl font-semibold text-primary"
+            >
+              {adminProfile.name.split(/\s+/).map((part) => part[0]).slice(0, 2).join('').toUpperCase()}
+            </div>
             <CardTitle>{adminProfile.name}</CardTitle>
             <CardDescription>{adminProfile.position}</CardDescription>
           </CardHeader>
@@ -169,33 +228,55 @@ export default function SuperAdminDashboard() {
                 <Phone className="h-4 w-4 text-muted-foreground" />
                 <span>{adminProfile.phone}</span>
               </div>
-              <div className="text-xs text-muted-foreground">
-                Dept: {adminProfile.department}
-              </div>
-              <div className="text-xs text-muted-foreground">
-                Member since {adminProfile.joinedDate}
-              </div>
               <Badge className="mt-2">{adminProfile.accessLevel}</Badge>
             </div>
-            <Button 
-              className="w-full" 
-              variant="outline" 
-              onClick={() => setIsEditingProfile(!isEditingProfile)}
-            >
-              <Edit2 className="h-4 w-4 mr-2" />
-              {isEditingProfile ? 'Cancel' : 'Edit Profile'}
+            <Button className="w-full" variant="outline" onClick={handleLogout}>
+              <LogOut className="h-4 w-4 mr-2" />
+              Log out
             </Button>
           </CardContent>
         </Card>
+
+        <div className="md:col-span-3 space-y-4">
+          <div className="flex flex-wrap gap-2 border-b pb-3" role="tablist" aria-label="Super admin sections">
+            {[
+              { id: 'users', label: 'Users & Roles', Icon: Users },
+              { id: 'clubs', label: 'Campus Clubs', Icon: Shield },
+              { id: 'resources', label: 'Study Resources', Icon: FileText },
+              { id: 'timetable', label: 'Timetable', Icon: Calendar }
+            ].map(({ id, label, Icon }) => (
+              <Button
+                key={id}
+                type="button"
+                variant={activeTab === id ? 'default' : 'outline'}
+                role="tab"
+                aria-selected={activeTab === id}
+                onClick={() => setActiveTab(id)}
+              >
+                <Icon className="h-4 w-4 mr-2" />
+                {label}
+              </Button>
+            ))}
+          </div>
+          {feedback.text && (
+            <div className={`rounded-md border p-3 text-sm ${feedback.type === 'error' ? 'border-destructive text-destructive' : 'border-green-600 text-green-700'}`} role="status">
+              {feedback.text}
+            </div>
+          )}
 
         {/* TAB 1: USERS & ROLES */}
         {activeTab === 'users' && (
           <Card>
             <CardHeader>
               <CardTitle>Student Directory & Role Assignment</CardTitle>
-              <CardDescription>Promote students to Club Admin or Super Admin.</CardDescription>
+              <CardDescription>Assign student and club administrator roles.</CardDescription>
             </CardHeader>
             <CardContent className="space-y-4">
+              {usersError && (
+                <p className="rounded-md border border-destructive/50 p-3 text-sm text-destructive" role="alert">
+                  {usersError}
+                </p>
+              )}
               <div className="flex gap-2">
                 <Input
                   placeholder="Search by name, registration number, or email..."
@@ -333,12 +414,12 @@ export default function SuperAdminDashboard() {
                       <div className="font-semibold">
                         {club.name}{' '}
                         <span className="text-xs px-2 py-0.5 rounded bg-primary/10 text-primary ml-2">
-                          {club.category}
+                          {club.domain || club.category}
                         </span>
                       </div>
                       <p className="text-sm text-muted-foreground">{club.description}</p>
                       <p className="text-xs mt-1">
-                        Club Admin: <strong>{club.clubAdmin?.name || 'Unassigned'}</strong>
+                        Club Admin: <strong>{club.clubAdmin?.map((admin) => admin.name).join(', ') || 'Unassigned'}</strong>
                       </p>
                     </div>
                   </div>
@@ -572,8 +653,8 @@ export default function SuperAdminDashboard() {
                 {slots.map((slot, idx) => (
                   <div key={idx} className="flex justify-between items-center p-3 border rounded-md">
                     <div className="text-sm">
-                      <span className="font-semibold">{slot.dayOfWeek}</span> ({slot.startTime} – {slot.endTime}) •{' '}
-                      <span className="font-medium text-primary">{slot.subjectName}</span> • Room {slot.room}
+                      <span className="font-semibold">{slot.dayOfWeek || slot.day}</span> ({slot.startTime} – {slot.endTime}) •{' '}
+                      <span className="font-medium text-primary">{slot.subjectName || slot.subject}</span> • Room {slot.room}
                     </div>
                     <Button
                       variant="ghost"
@@ -592,6 +673,7 @@ export default function SuperAdminDashboard() {
             </CardContent>
           </Card>
         )}
+        </div>
       </div>
     </div>
   )
