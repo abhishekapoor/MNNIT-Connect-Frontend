@@ -19,7 +19,6 @@ export default function SuperAdminDashboard() {
     name: user?.name || 'Super Admin',
     email: user?.email || '',
     phone: user?.phoneNumber || 'Not provided',
-    position: 'Platform Administrator',
     accessLevel: user?.role || 'ADMIN'
   }
   const [activeTab, setActiveTab] = useState('users')
@@ -240,8 +239,8 @@ export default function SuperAdminDashboard() {
         <div className="md:col-span-3 space-y-4">
           <div className="flex flex-wrap gap-2 border-b pb-3" role="tablist" aria-label="Super admin sections">
             {[
-              { id: 'users', label: 'Users & Roles', Icon: Users },
-              { id: 'clubs', label: 'Campus Clubs', Icon: Shield },
+              { id: 'users', label: 'Students', Icon: Users },
+              { id: 'clubs', label: 'Clubs', Icon: Shield },
               { id: 'resources', label: 'Study Resources', Icon: FileText },
               { id: 'timetable', label: 'Timetable', Icon: Calendar }
             ].map(({ id, label, Icon }) => (
@@ -293,7 +292,6 @@ export default function SuperAdminDashboard() {
                       <th className="p-3">Student</th>
                       <th className="p-3">Program</th>
                       <th className="p-3">Current Role</th>
-                      <th className="p-3">Assign Club (for Club Admin)</th>
                     </tr>
                   </thead>
                   <tbody className="divide-y">
@@ -307,40 +305,6 @@ export default function SuperAdminDashboard() {
                         </td>
                         <td className="p-3">
                           {u.course} ({u.branch}) • Sem {u.semester}
-                        </td>
-                        <td className="p-3">
-                          <select
-                            className={selectClass}
-                            value={u.role}
-                            onChange={(e) => {
-                              const nextRole = e.target.value
-                              if (nextRole !== 'CLUB_ADMIN') handleRoleChange(u._id, nextRole)
-                              else if (clubs[0]) handleRoleChange(u._id, 'CLUB_ADMIN', clubs[0]._id)
-                              else notify('error', 'Create a club first before assigning CLUB_ADMIN')
-                            }}
-                          >
-                            <option value="STUDENT">STUDENT</option>
-                            <option value="CLUB_ADMIN">CLUB_ADMIN</option>
-                            <option value="ADMIN">ADMIN</option>
-                          </select>
-                        </td>
-                        <td className="p-3">
-                          {u.role === 'CLUB_ADMIN' ? (
-                            <select
-                              className={selectClass}
-                              value={u.managedClub?._id || ''}
-                              onChange={(e) => handleRoleChange(u._id, 'CLUB_ADMIN', e.target.value)}
-                            >
-                              <option value="">Select Club</option>
-                              {clubs.map((c) => (
-                                <option key={c._id} value={c._id}>
-                                  {c.name}
-                                </option>
-                              ))}
-                            </select>
-                          ) : (
-                            <span className="text-xs text-muted-foreground">—</span>
-                          )}
                         </td>
                       </tr>
                     ))}

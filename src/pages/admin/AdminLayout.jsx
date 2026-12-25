@@ -105,7 +105,7 @@ export default function AdminLayout() {
           </p>
           
           {/* Club Info Card for Club Admin */}
-          {isClubAdmin && clubName && (
+          {/* {isClubAdmin && clubName && (
             <div className="mb-6 p-3 bg-primary/10 rounded-lg border border-primary/20">
               <p className="text-xs text-muted-foreground font-semibold mb-2">YOUR CLUB</p>
               {isEditingClub ? (
@@ -142,7 +142,7 @@ export default function AdminLayout() {
                 </div>
               )}
             </div>
-          )}
+          )} */}
 
           <div className="space-y-2">
             {isClubAdmin ? (
@@ -161,7 +161,7 @@ export default function AdminLayout() {
               </>
             ) : (
               <>
-                <Link
+                {/* <Link
                   to="/admin/super"
                   onClick={() => setSidebarOpen(false)}
                   className={`block px-4 py-2 rounded-lg transition-colors ${
@@ -171,13 +171,13 @@ export default function AdminLayout() {
                   }`}
                 >
                   Dashboard
-                </Link>
+                </Link> */}
               </>
             )}
           </div>
         </div>
 
-        <div className="absolute bottom-0 left-0 right-0 p-4 border-t">
+        {/* <div className="absolute bottom-0 left-0 right-0 p-4 border-t">
           <button
             onClick={handleLogout}
             className="flex items-center gap-3 px-4 py-2 rounded-lg w-full text-muted-foreground hover:bg-accent hover:text-accent-foreground transition-colors"
@@ -185,7 +185,7 @@ export default function AdminLayout() {
             <LogOut className="w-5 h-5" />
             <span>Logout</span>
           </button>
-        </div>
+        </div> */}
       </aside>
 
       {/* Main Content */}
