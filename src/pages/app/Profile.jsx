@@ -1,257 +1,379 @@
 import { useState, useEffect } from 'react'
-import { useAuth } from '@/context/AuthContext'
 import { Card, CardContent, CardDescription, CardHeader, CardTitle } from '@/components/ui/card'
 import { Button } from '@/components/ui/button'
 import { Input } from '@/components/ui/input'
 import { Label } from '@/components/ui/label'
+import { Avatar, AvatarFallback, AvatarImage } from '@/components/ui/avatar'
+import { Camera, Save, User, GraduationCap, Loader2, Trash2 } from 'lucide-react'
+import { useAuth } from '@/context/AuthContext'
 import { useToast } from '@/hooks/use-toast'
 import api from '@/services/api'
 
+const COURSES = ['B.Tech', 'M.Tech', 'MCA', 'M.Sc', 'MBA', 'Ph.D']
+
+const COURSE_BRANCHES = {
+  'B.Tech': ['CSE', 'ECE', 'EE', 'ME', 'CE', 'CHE', 'BT', 'PIE', 'ECM'],
+  'M.Tech': ['CSE', 'Software Engineering', 'AI & DS', 'ECE', 'EE', 'ME', 'CE', 'CHE', 'BT'],
+  'MCA': ['MCA'],
+  'M.Sc': ['Mathematics & Scientific Computing', 'Physics', 'Chemistry'],
+  'MBA': ['Management Studies'],
+  'Ph.D': ['CSE', 'ECE', 'EE', 'ME', 'CE', 'CHE', 'BT', 'Applied Mechanics', 'Humanities'],
+}
+
+const SEMESTERS = [1, 2, 3, 4, 5, 6, 7, 8]
+const SECTIONS = ['A', 'B', 'C', 'D', 'E', 'F']
+
+const selectClassName =
+  'flex h-10 w-full rounded-md border border-input bg-background px-3 py-2 text-sm ring-offset-background focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring disabled:cursor-not-allowed disabled:opacity-50'
+
 export default function Profile() {
-  const { updateProfile } = useAuth()
+  const { user, updateProfile } = useAuth()
   const { toast } = useToast()
-  const [loading, setLoading] = useState(false)
-  const [isEditing, setIsEditing] = useState(false)
+
+  const [loading, setLoading] = useState(true)
+  const [saving, setSaving] = useState(false)
   const [formData, setFormData] = useState({
-    name: '',
-    regNo: '',
-    course: '',
-    branch: '',
-    phoneNumber: '',
-    bio: ''
+    name: user?.name || '',
+    email: user?.email || '',
+    regNo: user?.regNo || '',
+    course: user?.course || 'B.Tech',
+    branch: user?.branch || 'CSE',
+    semester: user?.semester || 1,
+    section: user?.section || 'A',
+    phone: user?.phone || '',
+    profileImage: user?.profileImage || '',
+    role: user?.role || 'STUDENT',
   })
-  const [originalData, setOriginalData] = useState({})
 
   useEffect(() => {
-    fetchProfile()
-  }, [])
-
-  const fetchProfile = async () => {
-    try {
-      setLoading(true)
-      const res = await api.get('/auth/profile')
-      const { user } = res.data
-      const loaded = {
-        name: user.name || '',
-        regNo: user.regNo || '',
-        course: user.course || '',
-        branch: user.branch || '',
-        phoneNumber: user.phoneNumber || '',
-        bio: user.bio || ''
+    const loadProfile = async () => {
+      try {
+        setLoading(true)
+        const { data } = await api.get('/auth/profile')
+        const profile = data.user || data
+        setFormData({
+          name: profile.name || '',
+          email: profile.email || '',
+          regNo: profile.regNo || '',
+          course: profile.course || 'B.Tech',
+          branch: profile.branch || 'CSE',
+          semester: profile.semester || 1,
+          section: profile.section || 'A',
+          phone: profile.phone || '',
+          profileImage: profile.profileImage || '',
+          role: profile.role || 'STUDENT',
+        })
+      } catch (err) {
+        toast({
+          title: 'Could not refresh profile',
+          description: err.response?.data?.message || 'Showing cached profile details.',
+          variant: 'destructive',
+        })
+      } finally {
+        setLoading(false)
       }
-      setFormData(loaded)
-      setOriginalData({
-        ...loaded,
-        email: user.email || ''
-      })
-    } catch (error) {
-      console.error('Error fetching profile:', error)
-      toast({
-        title: 'Error',
-        description: 'Failed to load profile',
-        variant: 'destructive'
-      })
-    } finally {
-      setLoading(false)
     }
-  }
 
-  const handleChange = (e) => {
-    const { name, value } = e.target
-    setFormData(prev => ({
+    loadProfile()
+  }, [toast])
+
+  const handleCourseChange = (newCourse) => {
+    const availableBranches = COURSE_BRANCHES[newCourse] || ['CSE']
+    setFormData((prev) => ({
       ...prev,
-      [name]: value
+      course: newCourse,
+      branch: availableBranches.includes(prev.branch) ? prev.branch : availableBranches[0],
+      section: newCourse === 'B.Tech' ? prev.section || 'A' : 'A',
     }))
   }
 
-  const handleSave = async () => {
+  const handleImageChange = (e) => {
+    const file = e.target.files?.[0]
+    if (!file) return
+
+    if (file.size > 2 * 1024 * 1024) {
+      toast({
+        title: 'Image too large',
+        description: 'Please upload a photo smaller than 2 MB.',
+        variant: 'destructive',
+      })
+      return
+    }
+
+    const reader = new FileReader()
+    reader.onloadend = () => {
+      setFormData((prev) => ({ ...prev, profileImage: reader.result }))
+    }
+    reader.readAsDataURL(file)
+  }
+
+  const handleSubmit = async (e) => {
+    e.preventDefault()
+
+    if (!formData.name.trim() || !formData.regNo.trim()) {
+      toast({
+        title: 'Missing required fields',
+        description: 'Name and registration number cannot be empty.',
+        variant: 'destructive',
+      })
+      return
+    }
+
     try {
-      setLoading(true)
-      await updateProfile(formData)
-
-      toast({
-        title: 'Success',
-        description: 'Profile updated successfully'
+      setSaving(true)
+      await updateProfile({
+        name: formData.name.trim(),
+        regNo: formData.regNo.trim().toUpperCase(),
+        course: formData.course,
+        branch: formData.branch,
+        semester: Number(formData.semester),
+        section: formData.course === 'B.Tech' ? formData.section : 'A',
+        phone: formData.phone.trim(),
+        profileImage: formData.profileImage,
       })
 
-      setOriginalData(prev => ({ ...prev, ...formData }))
-      setIsEditing(false)
-    } catch (error) {
-      console.error('Error updating profile:', error)
       toast({
-        title: 'Error',
-        description: error.response?.data?.message || 'Failed to update profile',
-        variant: 'destructive'
+        title: 'Profile saved',
+        description: 'Your personal and academic details have been updated.',
       })
-      setFormData({
-        name: originalData.name || '',
-        regNo: originalData.regNo || '',
-        course: originalData.course || '',
-        branch: originalData.branch || '',
-        phoneNumber: originalData.phoneNumber || '',
-        bio: originalData.bio || ''
+    } catch (err) {
+      toast({
+        title: 'Save failed',
+        description: err.response?.data?.message || 'Unable to update profile.',
+        variant: 'destructive',
       })
     } finally {
-      setLoading(false)
+      setSaving(false)
     }
   }
 
-  const handleCancel = () => {
-    setFormData({
-      name: originalData.name || '',
-      regNo: originalData.regNo || '',
-      course: originalData.course || '',
-      branch: originalData.branch || '',
-      phoneNumber: originalData.phoneNumber || '',
-      bio: originalData.bio || ''
-    })
-    setIsEditing(false)
-  }
+  const baseBranches = COURSE_BRANCHES[formData.course] || []
+  const branchOptions =
+    formData.branch && !baseBranches.includes(formData.branch)
+      ? [formData.branch, ...baseBranches]
+      : baseBranches
 
   return (
-    <div className="grid gap-8">
+    <div className="max-w-4xl mx-auto space-y-6">
       <div>
-        <h1 className="text-3xl font-bold">Profile</h1>
-        <p className="text-muted-foreground">Manage your account information</p>
+        <h1 className="text-2xl font-bold tracking-tight">Profile & Settings</h1>
+        <p className="text-sm text-muted-foreground">
+          Manage your student identity and academic batch used for study resources and timetables.
+        </p>
       </div>
 
-      <Card>
-        <CardHeader>
-          <CardTitle>Account Information</CardTitle>
-          <CardDescription>Update your personal details</CardDescription>
-        </CardHeader>
-        <CardContent>
-          {loading && !isEditing ? (
-            <div className="text-center py-8">
-              <p>Loading profile...</p>
-            </div>
-          ) : (
-            <div className="space-y-6">
-              <div className="grid gap-4 md:grid-cols-2">
-                {/* Name */}
-                <div className="space-y-2">
-                  <Label htmlFor="name">Full Name</Label>
-                  <Input
-                    id="name"
-                    name="name"
-                    value={formData.name}
-                    onChange={handleChange}
-                    disabled={!isEditing}
-                    placeholder="Enter your full name"
-                  />
-                </div>
+      {loading ? (
+        <Card>
+          <CardContent className="p-8 flex items-center justify-center gap-2 text-sm text-muted-foreground">
+            <Loader2 className="h-4 w-4 animate-spin" />
+            <span>Loading profile details...</span>
+          </CardContent>
+        </Card>
+      ) : (
+        <form onSubmit={handleSubmit} className="space-y-6">
+          {/* Avatar & Account Header Card */}
+          <Card>
+            <CardContent className="p-6 flex flex-col sm:flex-row items-center gap-6">
+              <div className="relative">
+                <Avatar className="h-24 w-24 border">
+                  {formData.profileImage ? (
+                    <AvatarImage src={formData.profileImage} alt={formData.name} />
+                  ) : null}
+                  <AvatarFallback className="text-2xl">
+                    {formData.name?.charAt(0)?.toUpperCase() || 'S'}
+                  </AvatarFallback>
+                </Avatar>
+              </div>
 
-                {/* Email (Read-only) */}
-                <div className="space-y-2">
-                  <Label htmlFor="email">Email</Label>
-                  <Input
-                    id="email"
-                    value={originalData.email || ''}
-                    disabled
-                    placeholder="Email"
-                    className="bg-muted"
-                  />
-                  <p className="text-xs text-muted-foreground">Email cannot be changed</p>
-                </div>
-
-                {/* Registration Number */}
-                <div className="space-y-2">
-                  <Label htmlFor="regNo">Registration Number</Label>
-                  <Input
-                    id="regNo"
-                    name="regNo"
-                    value={formData.regNo}
-                    onChange={handleChange}
-                    disabled={!isEditing}
-                    placeholder="Enter your registration number"
-                  />
-                </div>
-
-                {/* Course */}
-                <div className="space-y-2">
-                  <Label htmlFor="course">Course</Label>
-                  <Input
-                    id="course"
-                    name="course"
-                    value={formData.course}
-                    onChange={handleChange}
-                    disabled={!isEditing}
-                    placeholder="Enter your course"
-                  />
-                </div>
-
-                {/* Branch */}
-                <div className="space-y-2">
-                  <Label htmlFor="branch">Branch</Label>
-                  <Input
-                    id="branch"
-                    name="branch"
-                    value={formData.branch}
-                    onChange={handleChange}
-                    disabled={!isEditing}
-                    placeholder="Enter your branch"
-                  />
-                </div>
-
-                {/* Phone Number */}
-                <div className="space-y-2">
-                  <Label htmlFor="phoneNumber">Phone Number</Label>
-                  <Input
-                    id="phoneNumber"
-                    name="phoneNumber"
-                    value={formData.phoneNumber}
-                    onChange={handleChange}
-                    disabled={!isEditing}
-                    placeholder="Enter your phone number"
-                  />
-                </div>
-
-                {/* Bio */}
-                <div className="space-y-2 md:col-span-2">
-                  <Label htmlFor="bio">Bio</Label>
-                  <textarea
-                    id="bio"
-                    name="bio"
-                    rows={3}
-                    value={formData.bio}
-                    onChange={handleChange}
-                    disabled={!isEditing}
-                    placeholder="Tell others a bit about yourself"
-                    className="w-full px-3 py-2 border border-input rounded-md bg-background text-sm disabled:opacity-60"
-                  />
+              <div className="flex-1 text-center sm:text-left space-y-1">
+                <h2 className="text-xl font-semibold">{formData.name || 'Student'}</h2>
+                <p className="text-sm text-muted-foreground">{formData.email}</p>
+                <div className="inline-flex items-center px-2.5 py-0.5 rounded-full text-xs font-medium bg-primary/10 text-primary">
+                  {formData.role}
                 </div>
               </div>
 
-              {/* Buttons */}
-              <div className="flex gap-4">
-                {!isEditing ? (
-                  <Button onClick={() => setIsEditing(true)} size="lg">
-                    Edit Profile
+              <div className="flex flex-wrap items-center justify-center gap-2">
+                <Button type="button" variant="outline" size="sm" asChild>
+                  <label className="cursor-pointer">
+                    <Camera className="h-4 w-4 mr-2" />
+                    <span>Change Photo</span>
+                    <input
+                      type="file"
+                      accept="image/*"
+                      onChange={handleImageChange}
+                      className="hidden"
+                    />
+                  </label>
+                </Button>
+
+                {formData.profileImage && (
+                  <Button
+                    type="button"
+                    variant="ghost"
+                    size="sm"
+                    onClick={() => setFormData((prev) => ({ ...prev, profileImage: '' }))}
+                  >
+                    <Trash2 className="h-4 w-4 mr-1.5 text-destructive" />
+                    <span>Remove</span>
                   </Button>
-                ) : (
-                  <>
-                    <Button 
-                      onClick={handleSave} 
-                      size="lg"
-                      disabled={loading}
-                    >
-                      {loading ? 'Saving...' : 'Save Changes'}
-                    </Button>
-                    <Button 
-                      onClick={handleCancel} 
-                      variant="outline" 
-                      size="lg"
-                      disabled={loading}
-                    >
-                      Cancel
-                    </Button>
-                  </>
                 )}
               </div>
-            </div>
-          )}
-        </CardContent>
-      </Card>
+            </CardContent>
+          </Card>
+
+          {/* Personal Information */}
+          <Card>
+            <CardHeader>
+              <CardTitle className="flex items-center gap-2 text-lg">
+                <User className="h-5 w-5 text-primary" />
+                <span>Personal Details</span>
+              </CardTitle>
+              <CardDescription>
+                Your official institute registration details and contact number.
+              </CardDescription>
+            </CardHeader>
+            <CardContent className="grid gap-4 sm:grid-cols-2">
+              <div className="space-y-2">
+                <Label htmlFor="name">Full Name</Label>
+                <Input
+                  id="name"
+                  value={formData.name}
+                  onChange={(e) => setFormData((prev) => ({ ...prev, name: e.target.value }))}
+                  placeholder="Enter your full name"
+                  required
+                />
+              </div>
+
+              <div className="space-y-2">
+                <Label htmlFor="regNo">Registration Number</Label>
+                <Input
+                  id="regNo"
+                  value={formData.regNo}
+                  onChange={(e) =>
+                    setFormData((prev) => ({ ...prev, regNo: e.target.value.toUpperCase() }))
+                  }
+                  placeholder="e.g. 2025CA01"
+                  required
+                />
+              </div>
+
+              <div className="space-y-2">
+                <Label htmlFor="email">Institute / Account Email</Label>
+                <Input id="email" type="email" value={formData.email} disabled />
+              </div>
+
+              <div className="space-y-2">
+                <Label htmlFor="phone">Phone Number</Label>
+                <Input
+                  id="phone"
+                  type="tel"
+                  value={formData.phone}
+                  onChange={(e) => setFormData((prev) => ({ ...prev, phone: e.target.value }))}
+                  placeholder="e.g. +91 9876543210"
+                />
+              </div>
+            </CardContent>
+          </Card>
+
+          {/* Academic Batch Details */}
+          <Card>
+            <CardHeader>
+              <CardTitle className="flex items-center gap-2 text-lg">
+                <GraduationCap className="h-5 w-5 text-primary" />
+                <span>Academic Batch</span>
+              </CardTitle>
+              <CardDescription>
+                Updating your program, semester, or section automatically updates your Study Resources and Weekly Timetable.
+              </CardDescription>
+            </CardHeader>
+            <CardContent className="grid gap-4 sm:grid-cols-2 lg:grid-cols-4">
+              <div className="space-y-2">
+                <Label htmlFor="course">Course</Label>
+                <select
+                  id="course"
+                  value={formData.course}
+                  onChange={(e) => handleCourseChange(e.target.value)}
+                  className={selectClassName}
+                >
+                  {COURSES.map((course) => (
+                    <option key={course} value={course}>
+                      {course}
+                    </option>
+                  ))}
+                </select>
+              </div>
+
+              <div className="space-y-2">
+                <Label htmlFor="branch">Branch / Department</Label>
+                <select
+                  id="branch"
+                  value={formData.branch}
+                  onChange={(e) => setFormData((prev) => ({ ...prev, branch: e.target.value }))}
+                  className={selectClassName}
+                >
+                  {branchOptions.map((branch) => (
+                    <option key={branch} value={branch}>
+                      {branch}
+                    </option>
+                  ))}
+                </select>
+              </div>
+
+              <div className="space-y-2">
+                <Label htmlFor="semester">Semester</Label>
+                <select
+                  id="semester"
+                  value={formData.semester}
+                  onChange={(e) =>
+                    setFormData((prev) => ({ ...prev, semester: Number(e.target.value) }))
+                  }
+                  className={selectClassName}
+                >
+                  {SEMESTERS.map((sem) => (
+                    <option key={sem} value={sem}>
+                      Semester {sem}
+                    </option>
+                  ))}
+                </select>
+              </div>
+
+              <div className="space-y-2">
+                <Label htmlFor="section">Section</Label>
+                <select
+                  id="section"
+                  value={formData.course === 'B.Tech' ? formData.section : 'A'}
+                  disabled={formData.course !== 'B.Tech'}
+                  onChange={(e) => setFormData((prev) => ({ ...prev, section: e.target.value }))}
+                  className={selectClassName}
+                >
+                  {SECTIONS.map((sec) => (
+                    <option key={sec} value={sec}>
+                      Section {sec}
+                    </option>
+                  ))}
+                </select>
+              </div>
+            </CardContent>
+          </Card>
+
+          <div className="flex justify-end">
+            <Button type="submit" disabled={saving}>
+              {saving ? (
+                <>
+                  <Loader2 className="h-4 w-4 mr-2 animate-spin" />
+                  <span>Saving Changes...</span>
+                </>
+              ) : (
+                <>
+                  <Save className="h-4 w-4 mr-2" />
+                  <span>Save Profile</span>
+                </>
+              )}
+            </Button>
+          </div>
+        </form>
+      )}
     </div>
   )
 }

@@ -1,201 +1,155 @@
-import { useState, useEffect } from 'react'
-import { Card, CardContent, CardHeader, CardTitle, CardDescription } from '@/components/ui/card'
-import { Badge } from '@/components/ui/badge'
+import { useEffect, useMemo, useState } from 'react'
+import { Card, CardContent } from '@/components/ui/card'
 import { Button } from '@/components/ui/button'
-import { AlertCircle, Calendar as CalendarIcon, Clock } from 'lucide-react'
+import { Calendar, Clock, MapPin, User, AlertCircle } from 'lucide-react'
 import api from '@/services/api'
-import { useAuth } from '@/context/AuthContext'
 
-const daysOfWeek = ['Monday', 'Tuesday', 'Wednesday', 'Thursday', 'Friday', 'Saturday']
-const BRANCH_OPTIONS = ['ALL', 'CSE', 'ECE', 'MECH', 'EE', 'CIVIL', 'IT', 'CHE']
-const YEAR_OPTIONS = ['ALL', '1', '2', '3', '4']
+const DAYS = ['Monday', 'Tuesday', 'Wednesday', 'Thursday', 'Friday', 'Saturday']
+
+function getInitialDay() {
+  const today = new Date().toLocaleDateString('en-US', { weekday: 'long' })
+  return DAYS.includes(today) ? today : 'Monday'
+}
 
 export default function Timetable() {
-  const { user } = useAuth()
-  const [activeView, setActiveView] = useState('timetable')
-  const [selectedBranch, setSelectedBranch] = useState(
-    BRANCH_OPTIONS.includes(user?.branch) ? user.branch : 'ALL'
-  )
-  const [selectedYear, setSelectedYear] = useState('ALL')
-  const [entries, setEntries] = useState([])
-  const [calendarEntries, setCalendarEntries] = useState([])
+  const [batch, setBatch] = useState(null)
+  const [timetable, setTimetable] = useState(null)
+  const [selectedDay, setSelectedDay] = useState(getInitialDay)
   const [loading, setLoading] = useState(true)
   const [error, setError] = useState('')
 
   useEffect(() => {
-    fetchScheduleData()
-  }, [selectedBranch, selectedYear])
-
-  const fetchScheduleData = async () => {
-    try {
-      setLoading(true)
-      setError('')
-      const params = new URLSearchParams()
-      if (selectedBranch !== 'ALL') params.append('branch', selectedBranch)
-      if (selectedYear !== 'ALL') params.append('year', selectedYear)
-
-      const [ttRes, calRes] = await Promise.all([
-        api.get(`/timetable${params.toString() ? `?${params.toString()}` : ''}`),
-        api.get('/academic/calendar')
-      ])
-      setEntries(Array.isArray(ttRes.data) ? ttRes.data : ttRes.data.data || [])
-      setCalendarEntries(Array.isArray(calRes.data) ? calRes.data : calRes.data.data || [])
-    } catch (err) {
-      console.error('Error fetching timetable:', err)
-      setError('Failed to load timetable and academic calendar')
-    } finally {
-      setLoading(false)
+    const fetchTimetable = async () => {
+      try {
+        setLoading(true)
+        setError('')
+        const { data } = await api.get('/student/academics')
+        setBatch(data.batch)
+        setTimetable(data.timetable)
+      } catch (err) {
+        setError(err.response?.data?.message || 'Unable to load weekly timetable.')
+      } finally {
+        setLoading(false)
+      }
     }
-  }
 
-  const organizedTimetable = daysOfWeek.reduce((acc, day) => {
-    acc[day] = entries
-      .filter((slot) => slot.day?.toLowerCase() === day.toLowerCase())
-      .sort((a, b) => String(a.startTime).localeCompare(String(b.startTime)))
-    return acc
-  }, {})
+    fetchTimetable()
+  }, [])
 
-  const getCalendarBadgeVariant = (type) => {
-    if (type === 'EXAM' || type === 'DEADLINE') return 'destructive'
-    if (type === 'HOLIDAY') return 'secondary'
-    return 'default'
-  }
+  const daySlots = useMemo(() => {
+    if (!timetable) return []
+
+    const rawSlots = Array.isArray(timetable.slots)
+      ? timetable.slots.filter(
+          (slot) => slot.day?.toLowerCase() === selectedDay.toLowerCase()
+        )
+      : Array.isArray(timetable.schedule?.[selectedDay])
+      ? timetable.schedule[selectedDay]
+      : []
+
+    return [...rawSlots].sort((a, b) =>
+      (a.startTime || '').localeCompare(b.startTime || '')
+    )
+  }, [timetable, selectedDay])
 
   return (
     <div className="space-y-6">
-      <div className="flex flex-col sm:flex-row sm:items-center sm:justify-between gap-4">
+      <div className="flex flex-col sm:flex-row sm:items-center sm:justify-between gap-2">
         <div>
-          <h1 className="text-3xl font-bold tracking-tight">Timetable & Academic Calendar</h1>
-          <p className="text-muted-foreground mt-2">Your weekly class schedule and important academic dates</p>
+          <h1 className="text-2xl font-bold tracking-tight">Weekly Timetable</h1>
+          <p className="text-sm text-muted-foreground">
+            Day-by-day lecture and lab schedule for your batch.
+          </p>
         </div>
-        <div className="flex gap-2">
+
+        {batch && (
+          <div className="inline-flex items-center gap-2 px-3 py-1.5 rounded-full bg-primary/10 text-primary text-sm font-medium w-fit">
+            <Calendar className="h-4 w-4" />
+            <span>
+              {batch.course} • {batch.branch} • Sem {batch.semester}
+              {batch.section ? ` • Sec ${batch.section}` : ''}
+            </span>
+          </div>
+        )}
+      </div>
+
+      {/* Day Selector Tabs */}
+      <div className="flex flex-wrap gap-2">
+        {DAYS.map((day) => (
           <Button
-            variant={activeView === 'timetable' ? 'default' : 'outline'}
-            onClick={() => setActiveView('timetable')}
-            className="flex items-center gap-2"
+            key={day}
+            type="button"
+            variant={selectedDay === day ? 'default' : 'outline'}
+            size="sm"
+            onClick={() => setSelectedDay(day)}
           >
-            <Clock className="w-4 h-4" />
-            Weekly Timetable
+            {day}
           </Button>
-          <Button
-            variant={activeView === 'calendar' ? 'default' : 'outline'}
-            onClick={() => setActiveView('calendar')}
-            className="flex items-center gap-2"
-          >
-            <CalendarIcon className="w-4 h-4" />
-            Academic Calendar
-          </Button>
-        </div>
+        ))}
       </div>
 
       {error && (
-        <div className="p-4 bg-red-50 border border-red-200 rounded-lg flex items-center gap-3">
-          <AlertCircle className="w-5 h-5 text-red-600" />
-          <p className="text-red-800">{error}</p>
+        <div className="flex items-center gap-2 p-4 rounded-lg border border-red-200 bg-red-50 text-sm text-red-700">
+          <AlertCircle className="h-4 w-4 shrink-0" />
+          <span>{error}</span>
         </div>
       )}
 
-      {activeView === 'timetable' ? (
-        <>
-          <div className="flex flex-wrap gap-4">
-            <div className="flex items-center gap-2">
-              <label htmlFor="branch-select" className="text-sm font-medium whitespace-nowrap">Branch:</label>
-              <select
-                id="branch-select"
-                value={selectedBranch}
-                onChange={(e) => setSelectedBranch(e.target.value)}
-                className="px-3 py-2 border border-input rounded-lg bg-background text-foreground text-sm"
-              >
-                {BRANCH_OPTIONS.map((b) => (
-                  <option key={b} value={b}>{b === 'ALL' ? 'All Branches' : b}</option>
-                ))}
-              </select>
-            </div>
-
-            <div className="flex items-center gap-2">
-              <label htmlFor="year-select" className="text-sm font-medium whitespace-nowrap">Year:</label>
-              <select
-                id="year-select"
-                value={selectedYear}
-                onChange={(e) => setSelectedYear(e.target.value)}
-                className="px-3 py-2 border border-input rounded-lg bg-background text-foreground text-sm"
-              >
-                {YEAR_OPTIONS.map((y) => (
-                  <option key={y} value={y}>{y === 'ALL' ? 'All Years' : `Year ${y}`}</option>
-                ))}
-              </select>
-            </div>
-          </div>
-
-          {loading ? (
-            <p className="text-muted-foreground">Loading timetable...</p>
-          ) : (
-            <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-3 gap-6">
-              {daysOfWeek.map((day) => (
-                <Card key={day}>
-                  <CardHeader>
-                    <CardTitle className="text-lg">{day}</CardTitle>
-                  </CardHeader>
-                  <CardContent className="space-y-3">
-                    {organizedTimetable[day].length === 0 ? (
-                      <p className="text-sm text-muted-foreground">No classes scheduled</p>
-                    ) : (
-                      organizedTimetable[day].map((slot) => (
-                        <div key={slot._id} className="space-y-1 p-3 bg-muted rounded-lg">
-                          <div className="flex items-center justify-between gap-2">
-                            <p className="font-semibold text-sm">{slot.subject}</p>
-                            <Badge variant="outline" className="text-xs">
-                              {slot.branch} Y{slot.year}{slot.section ? `-${slot.section}` : ''}
-                            </Badge>
-                          </div>
-                          <p className="text-xs font-medium">{slot.startTime} - {slot.endTime}</p>
-                          {slot.room && <p className="text-xs text-muted-foreground">Room: {slot.room}</p>}
-                          {slot.faculty && <p className="text-xs text-muted-foreground">{slot.faculty}</p>}
-                        </div>
-                      ))
-                    )}
-                  </CardContent>
-                </Card>
-              ))}
-            </div>
-          )}
-        </>
-      ) : (
+      {loading ? (
         <Card>
-          <CardHeader>
-            <CardTitle>Academic Calendar</CardTitle>
-            <CardDescription>Upcoming exams, deadlines, holidays, and institute events</CardDescription>
-          </CardHeader>
-          <CardContent className="space-y-3">
-            {loading ? (
-              <p className="text-muted-foreground">Loading calendar...</p>
-            ) : calendarEntries.length === 0 ? (
-              <p className="text-muted-foreground">No academic calendar entries available.</p>
-            ) : (
-              calendarEntries.map((item) => (
-                <div key={item._id} className="flex items-start justify-between gap-4 p-4 border rounded-lg">
-                  <div className="space-y-1">
-                    <div className="flex items-center gap-2">
-                      <h3 className="font-semibold">{item.title}</h3>
-                      <Badge variant={getCalendarBadgeVariant(item.type)}>{item.type}</Badge>
-                    </div>
-                    {item.description && (
-                      <p className="text-sm text-muted-foreground">{item.description}</p>
-                    )}
-                  </div>
-                  <div className="text-sm font-medium whitespace-nowrap text-primary">
-                    {new Date(item.date).toLocaleDateString('en-US', {
-                      month: 'short',
-                      day: 'numeric',
-                      year: 'numeric'
-                    })}
-                  </div>
-                </div>
-              ))
-            )}
+          <CardContent className="p-8 text-center text-sm text-muted-foreground">
+            Loading your class schedule...
           </CardContent>
         </Card>
-      )}
+      ) : daySlots.length > 0 ? (
+        <div className="grid gap-3">
+          {daySlots.map((slot, index) => (
+            <Card key={slot._id || index}>
+              <CardContent className="p-4 flex flex-col sm:flex-row sm:items-center justify-between gap-3">
+                <div className="space-y-1">
+                  <div className="flex items-center gap-2 text-xs font-medium text-primary">
+                    <Clock className="h-3.5 w-3.5" />
+                    <span>
+                      {slot.startTime}
+                      {slot.endTime ? ` – ${slot.endTime}` : ''}
+                    </span>
+                  </div>
+                  <h3 className="font-semibold text-base">
+                    {slot.subject || slot.subjectName || 'Scheduled Class'}
+                  </h3>
+                </div>
+
+                <div className="flex flex-wrap items-center gap-4 text-sm text-muted-foreground">
+                  {(slot.room || slot.venue) && (
+                    <span className="inline-flex items-center gap-1.5">
+                      <MapPin className="h-4 w-4" />
+                      <span>{slot.room || slot.venue}</span>
+                    </span>
+                  )}
+                  {(slot.faculty || slot.teacher) && (
+                    <span className="inline-flex items-center gap-1.5">
+                      <User className="h-4 w-4" />
+                      <span>{slot.faculty || slot.teacher}</span>
+                    </span>
+                  )}
+                </div>
+              </CardContent>
+            </Card>
+          ))}
+        </div>
+      ) : !error ? (
+        <Card>
+          <CardContent className="p-10 text-center space-y-2">
+            <Calendar className="h-10 w-10 mx-auto text-muted-foreground/60" />
+            <h3 className="font-semibold text-base">No Classes on {selectedDay}</h3>
+            <p className="text-sm text-muted-foreground max-w-md mx-auto">
+              {timetable
+                ? `There are no lectures or labs scheduled for ${selectedDay}.`
+                : 'No timetable has been published for your batch and section yet.'}
+            </p>
+          </CardContent>
+        </Card>
+      ) : null}
     </div>
   )
 }

@@ -1,67 +1,38 @@
-import { useLocation, Link, Outlet, useNavigate } from 'react-router-dom'
-import { GraduationCap, Menu, X, Edit2, Check, LogOut } from 'lucide-react'
-import { Button } from '@/components/ui/button'
-import { Input } from '@/components/ui/input'
-import { useState, useEffect } from 'react'
+import { useState } from 'react'
+import { Link, NavLink, Outlet, useNavigate } from 'react-router-dom'
+import {
+  GraduationCap,
+  Users,
+  Shield,
+  FileText,
+  Calendar,
+  LogOut,
+  Menu,
+  X,
+} from 'lucide-react'
+import { Badge } from '@/components/ui/badge'
 import { useAuth } from '@/context/AuthContext'
-import api from '@/services/api'
+
+const ADMIN_NAV_ITEMS = [
+  { to: '/admin/students', label: 'Students', Icon: Users },
+  { to: '/admin/clubs', label: 'Clubs', Icon: Shield },
+  { to: '/admin/resources', label: 'Study Resources', Icon: FileText },
+  { to: '/admin/timetable', label: 'Timetable', Icon: Calendar },
+]
 
 export default function AdminLayout() {
   const navigate = useNavigate()
-  const location = useLocation()
   const { user, logout } = useAuth()
   const [sidebarOpen, setSidebarOpen] = useState(false)
-  const [isEditingClub, setIsEditingClub] = useState(false)
-  const [clubId, setClubId] = useState(null)
-  const [clubName, setClubName] = useState('')
-  const [editedClubName, setEditedClubName] = useState('')
-  const [savingClub, setSavingClub] = useState(false)
 
-  const isClubAdmin = user?.role === 'CLUB_ADMIN'
-
-  // Fetch managed club from backend
-  useEffect(() => {
-    if (!isClubAdmin || !user) return
-    let active = true
-    const loadManagedClub = async () => {
-      try {
-        const res = await api.get('/club')
-        const clubs = res.data.clubs || []
-        const userId = user.id || user._id
-        const managed = clubs.find(
-          (c) => c.clubAdmin?._id === userId || c.clubAdmin?.email === user.email
-        )
-        if (active && managed) {
-          setClubId(managed._id)
-          setClubName(managed.name)
-          setEditedClubName(managed.name)
-        }
-      } catch (err) {
-        console.error('Error loading club for admin layout:', err)
-      }
-    }
-    loadManagedClub()
-    return () => { active = false }
-  }, [user, isClubAdmin])
-
-  const handleSaveClubName = async () => {
-    const trimmed = editedClubName.trim()
-    if (!trimmed || !clubId) {
-      setIsEditingClub(false)
-      return
-    }
-    try {
-      setSavingClub(true)
-      await api.put(`/club/${clubId}`, { name: trimmed })
-      setClubName(trimmed)
-      window.dispatchEvent(new CustomEvent('clubNameUpdated', { detail: { clubName: trimmed, clubId } }))
-      setIsEditingClub(false)
-    } catch (err) {
-      console.error('Error updating club name:', err)
-    } finally {
-      setSavingClub(false)
-    }
-  }
+  const adminName = user?.name || 'Super Admin'
+  const adminEmail = user?.email || ''
+  const initials = adminName
+    .split(/\s+/)
+    .map((part) => part[0])
+    .slice(0, 2)
+    .join('')
+    .toUpperCase()
 
   const handleLogout = async () => {
     await logout()
@@ -72,10 +43,12 @@ export default function AdminLayout() {
     <div className="flex min-h-screen w-full bg-muted/40">
       {/* Mobile Menu Button */}
       <button
-        onClick={() => setSidebarOpen(!sidebarOpen)}
-        className="fixed top-4 left-4 z-50 md:hidden p-2 hover:bg-accent rounded-lg"
+        type="button"
+        onClick={() => setSidebarOpen((prev) => !prev)}
+        className="fixed top-4 left-4 z-50 md:hidden p-2 bg-background border rounded-lg shadow-sm hover:bg-accent"
+        aria-label="Toggle admin navigation"
       >
-        {sidebarOpen ? <X className="w-6 h-6" /> : <Menu className="w-6 h-6" />}
+        {sidebarOpen ? <X className="w-5 h-5" /> : <Menu className="w-5 h-5" />}
       </button>
 
       {/* Mobile Overlay */}
@@ -86,111 +59,80 @@ export default function AdminLayout() {
         />
       )}
 
-      {/* Sidebar */}
+      {/* Left Sidebar Navigation (Matches Student Layout) */}
       <aside
-        className={`fixed md:relative w-64 h-screen bg-background border-r transition-transform duration-300 z-50 md:z-auto ${
+        className={`fixed md:sticky top-0 left-0 w-64 h-screen bg-background border-r flex flex-col justify-between transition-transform duration-300 z-50 md:z-auto shrink-0 ${
           sidebarOpen ? 'translate-x-0' : '-translate-x-full md:translate-x-0'
         }`}
       >
-        <div className="p-4 flex justify-center border-b">
-          <Link to="/" className="flex items-center gap-2">
-            <GraduationCap className="w-8 h-8 text-primary" />
-            <span className="text-xl font-semibold">MNNIT-Connect</span>
-          </Link>
-        </div>
-
-        <div className="p-4">
-          <p className="text-xs font-semibold text-muted-foreground uppercase mb-4">
-            {isClubAdmin ? '🏢 Club Admin' : '🛡️ Super Admin'}
-          </p>
-          
-          {/* Club Info Card for Club Admin */}
-          {/* {isClubAdmin && clubName && (
-            <div className="mb-6 p-3 bg-primary/10 rounded-lg border border-primary/20">
-              <p className="text-xs text-muted-foreground font-semibold mb-2">YOUR CLUB</p>
-              {isEditingClub ? (
-                <div className="space-y-2">
-                  <Input
-                    value={editedClubName}
-                    onChange={(e) => setEditedClubName(e.target.value)}
-                    className="h-8 text-sm"
-                    placeholder="Club name"
-                  />
-                  <Button
-                    size="sm"
-                    onClick={handleSaveClubName}
-                    disabled={savingClub}
-                    className="w-full h-7 text-xs"
-                  >
-                    <Check className="w-3 h-3 mr-1" />
-                    {savingClub ? 'Saving...' : 'Save'}
-                  </Button>
-                </div>
-              ) : (
-                <div className="space-y-2">
-                  <div className="flex items-center justify-between">
-                    <p className="font-bold text-sm text-primary">{clubName}</p>
-                    <button
-                      onClick={() => setIsEditingClub(true)}
-                      className="p-1 hover:bg-primary/20 rounded transition-colors"
-                      title="Edit club name"
-                    >
-                      <Edit2 className="w-3 h-3 text-primary" />
-                    </button>
-                  </div>
-                  <p className="text-xs text-muted-foreground">Club Administrator</p>
-                </div>
-              )}
-            </div>
-          )} */}
-
-          <div className="space-y-2">
-            {isClubAdmin ? (
-              <>
-                <Link
-                  to="/admin/club"
-                  onClick={() => setSidebarOpen(false)}
-                  className={`block px-4 py-2 rounded-lg transition-colors ${
-                    location.pathname === '/admin/club'
-                      ? 'bg-primary text-primary-foreground'
-                      : 'text-muted-foreground hover:bg-accent'
-                  }`}
-                >
-                  Dashboard
-                </Link>
-              </>
-            ) : (
-              <>
-                {/* <Link
-                  to="/admin/super"
-                  onClick={() => setSidebarOpen(false)}
-                  className={`block px-4 py-2 rounded-lg transition-colors ${
-                    location.pathname === '/admin/super'
-                      ? 'bg-primary text-primary-foreground'
-                      : 'text-muted-foreground hover:bg-accent'
-                  }`}
-                >
-                  Dashboard
-                </Link> */}
-              </>
-            )}
+        <div>
+          {/* Brand Header */}
+          <div className="p-4 flex justify-center border-b">
+            <Link to="/admin/students" className="flex items-center gap-2">
+              <GraduationCap className="w-8 h-8 text-primary" />
+              <span className="text-xl font-semibold">MNNIT-Connect</span>
+            </Link>
           </div>
+
+          {/* Admin Profile Pill */}
+          <div className="p-4 border-b">
+            <div className="flex items-center gap-3">
+              <div className="h-10 w-10 rounded-full border-2 border-primary bg-primary/10 flex items-center justify-center text-sm font-semibold text-primary shrink-0">
+                {initials}
+              </div>
+              <div className="min-w-0">
+                <p className="text-sm font-semibold truncate">{adminName}</p>
+                {adminEmail && (
+                  <p className="text-xs text-muted-foreground truncate">{adminEmail}</p>
+                )}
+                <Badge variant="secondary" className="mt-1 text-[10px] px-1.5 py-0">
+                  {user?.role || 'ADMIN'}
+                </Badge>
+              </div>
+            </div>
+          </div>
+
+          {/* Admin Modules Navigation */}
+          <nav className="p-4 space-y-1.5" aria-label="Admin modules">
+            <p className="px-3 pb-1 text-xs font-semibold text-muted-foreground uppercase tracking-wider">
+              Admin Modules
+            </p>
+            {ADMIN_NAV_ITEMS.map(({ to, label, Icon }) => (
+              <NavLink
+                key={to}
+                to={to}
+                onClick={() => setSidebarOpen(false)}
+                className={({ isActive }) =>
+                  `flex items-center gap-3 px-4 py-2.5 rounded-lg text-sm font-medium transition-colors ${
+                    isActive
+                      ? 'bg-primary text-primary-foreground'
+                      : 'text-muted-foreground hover:bg-accent hover:text-accent-foreground'
+                  }`
+                }
+              >
+                <Icon className="w-4 h-4 shrink-0" />
+                <span>{label}</span>
+              </NavLink>
+            ))}
+          </nav>
         </div>
 
-        {/* <div className="absolute bottom-0 left-0 right-0 p-4 border-t">
+        {/* Bottom Logout */}
+        <div className="p-4 border-t">
           <button
+            type="button"
             onClick={handleLogout}
-            className="flex items-center gap-3 px-4 py-2 rounded-lg w-full text-muted-foreground hover:bg-accent hover:text-accent-foreground transition-colors"
+            className="flex items-center gap-3 px-4 py-2.5 rounded-lg w-full text-sm font-medium text-muted-foreground hover:bg-destructive/10 hover:text-destructive transition-colors"
           >
-            <LogOut className="w-5 h-5" />
+            <LogOut className="w-4 h-4 shrink-0" />
             <span>Logout</span>
           </button>
-        </div> */}
+        </div>
       </aside>
 
       {/* Main Content */}
-      <main className="flex-1 overflow-auto">
-        <div className="p-4 md:p-8">
+      <main className="flex-1 min-w-0 overflow-auto">
+        <div className="p-4 pt-16 md:pt-8 md:p-8">
           <Outlet />
         </div>
       </main>
