@@ -13,6 +13,7 @@ import LostAndFound from './pages/app/LostAndFound'
 import Profile from './pages/app/Profile'
 import AdminLayout from './pages/admin/AdminLayout'
 import SuperAdminDashboard from './pages/admin/SuperAdminDashboard'
+import ResetPasswordPage from '@/pages/auth/ResetPassword'
 import { Toaster } from '@/components/ui/toaster'
 
 function getHomePathForRole(role) {
@@ -52,7 +53,7 @@ function App() {
           <Route path="/" element={<LandingPage />} />
           <Route path="/login" element={<LoginPage />} />
           <Route path="/signup" element={<SignupPage />} />
-
+          <Route path="/reset-password" element={<ResetPasswordPage />} />
           {/* Student Dashboard Routes */}
           <Route
             path="/app"

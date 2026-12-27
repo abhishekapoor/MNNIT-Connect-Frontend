@@ -34,7 +34,7 @@ api.interceptors.response.use(
     (res) => res,
     (err) => {
         const url = err.config?.url || ""
-        const isAuthEndpoint = url.includes("/auth/login") || url.includes("/auth/signup")
+        const isAuthEndpoint = url.includes("/auth/login") || url.includes("/auth/signup") || url.includes("/auth/reset-password")
         if (err.response?.status === 401 && !isAuthEndpoint && localStorage.getItem("token")) {
             window.dispatchEvent(new CustomEvent("auth:unauthorized"))
         }
